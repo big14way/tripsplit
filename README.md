@@ -7,7 +7,21 @@ An agent that books a group trip and settles who owes what. It is being built fo
 
 **Live site:** https://tripsplithq.vercel.app (wallet side set to Celo mainnet; the booking step there is a dry run and needs the organiser's code).
 
-**Status: work in progress.** Both halves run from the same web page. One real booking has been made through it (28 November 2026, below). The wallet half has only run on the Celo Sepolia test network so far.
+**Status: work in progress.** Both halves run from the same web page. On 28 November 2026 one real booking was made through it, and the wallet half ran once on Celo mainnet (below).
+
+## What ran on Celo mainnet (28 November 2026)
+
+One trip, on the live site: the organiser's wallet and one traveller's wallet, each made with a passkey (the organiser's on a laptop, the traveller's on a phone). Attribution tag: `celo_4547734d6ff4`.
+
+| Step | Transaction | What the chain shows |
+|---|---|---|
+| The organiser's wallet gives the agent a key (USD₮ transfers only, 2.50 a day, expires 5 December) and registers the agent in the ERC-8004 registry | [`0xed37e0c2…b7f8`](https://celoscan.io/tx/0xed37e0c22c893b5f6a52ace61af44837ee2d7f7d1b97aa9ffb6cc18f6eb3b7f8) | Agent **#10172** minted to the organiser's wallet [`0x598E5A19…8D87`](https://celoscan.io/address/0x598E5A193926Ed6d18Dc0173b1f78Bd223348D87) |
+| The agent collects the traveller's 0.50 USD₮ deposit, from the traveller's wallet under the traveller's key | [`0x0544c12d…f884`](https://celoscan.io/tx/0x0544c12d67f8389e19d3f037e858ee40d8475f5c7c298f9670a576575431f884) | `verifyTx`: codes `altana`, `celo_4547734d6ff4`; sender is the traveller's wallet |
+| The agent sends the deposit back, from the organiser's wallet under the organiser's key | [`0xfd68f249…1f62`](https://celoscan.io/tx/0xfd68f2490936a1e26e237e779698d37996e1fa10b1c372b3d73409feaced1f62) | `verifyTx`: codes `altana`, `celo_4547734d6ff4`; sender is the organiser's wallet |
+| The agent buys one flight search from [buy](https://usebuy.ai) over x402 for US$0.023, from the organiser's wallet under the same key | [`0x12c9b94f…cca0`](https://celoscan.io/tx/0x12c9b94f383f9d389428fb4d7addf44d94eb0401497e400708754ddc0e7acca0) | Sent by Celo's x402 facilitator (`0x0d74…fb48`); 0.023 USD₮ from the wallet to buy. No attribution tag: facilitator settlements carry none |
+| The traveller takes the key back | [`0x3ef9619f…0dce`](https://celoscan.io/tx/0x3ef9619f6457799182aa4c42d2e9468e14cf0309cfe64e5788ec7d5eb2240dce) | The wallet no longer holds the key. Two seconds later the agent tried to move one cent with it and the relay refused ("Key hash … is unknown"); the trip page keeps that answer |
+
+Read this with three cautions. The traveller's wallet was funded by the organiser, so it is not an independent user. The relay fees were paid by the wallets themselves in USD₮ (about half a cent a transfer). And at the time of writing, the hackathon playground's own tag check does not yet recognise transactions that Altana's relay submits, although Celo's `@celo/attribution-tags` 0.7.0 reads both transfers as tagged and sent by these wallets; this has been reported to the organisers.
 
 ## What has been tested so far
 
@@ -28,7 +42,7 @@ An agent that books a group trip and settles who owes what. It is being built fo
 | Leftovers on the split page (`scripts/withdraw-test.mjs`, 12 checks): a wallet made with a simulated passkey sends what is left to a brand-new address, first with test CELO only (fee in CELO), then with test USDC as well (fee in USDC). The chain is read to confirm the address received exactly what the page said; a bad address, the wallet's own address and an empty wallet are refused | Celo Sepolia (testnet) | Passed |
 | Paying for data over x402 (`scripts/x402-test.mjs`): the organiser's wallet gives the agent its usual key; the agent is refused until the wallet allows that key to pay for data; then it buys one flight search from buy's sandbox for US$0.023, and Celo's facilitator settles it from the smart wallet | Celo Sepolia (testnet), buy's sandbox | Passed across three runs of the same trip, because the test wallet could not afford a second key: the refusals and the price check, then the approval, then the payment (settlement `0xde2fd258…230e`, sent by Celo's facilitator `0x0d74…fb48` using the token's signature-bytes transfer). The Flights row was also pressed in a browser for the price and the payment. Not run on mainnet |
 
-Nothing has run on Celo mainnet yet. The real-booking path has run once. Its branches for a security code and for a bank check follow Agent Vault's rules but were not exercised, because this hotel's form asked for neither.
+The real-booking path has run once. Its branches for a security code and for a bank check follow Agent Vault's rules but were not exercised, because this hotel's form asked for neither.
 
 ## The web page
 
