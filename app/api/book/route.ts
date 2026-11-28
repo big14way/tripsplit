@@ -5,7 +5,7 @@ import { line, ndjson, streamEvents, vaultLock } from "@/lib/vault-lock";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 900; // a live booking can wait on the organiser: security code (3 min), bank check (10 min)
+export const maxDuration = 300; // the host's ceiling. A live booking that waits on a bank check (up to 10 min) needs a local run
 
 // Booking uses the organiser's saved details and card, so it is not open to visitors:
 // on a deployed site it needs the organiser's code. Real bookings also need a switch that is off by default.

@@ -154,7 +154,7 @@ export function Footer() {
           <div>
             <div className="mono" style={{ opacity: 0.55, marginBottom: 14 }}>Lagos · local time</div>
             <div style={{ fontSize: 56, fontWeight: 600, letterSpacing: "-0.04em", lineHeight: 1 }}><LagosClock /></div>
-            <div className="mono eyebrow" style={{ marginTop: 18 }}>Dry runs only, for now</div>
+            <div className="mono eyebrow" style={{ marginTop: 18 }}>Built for Agents Open for Business</div>
           </div>
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 20, flexWrap: "wrap", marginTop: 64, paddingTop: 22, borderTop: "1px solid var(--line)", fontSize: 13.5, color: "var(--body)" }}>

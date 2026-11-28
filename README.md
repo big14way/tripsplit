@@ -37,7 +37,7 @@ A Next.js app at the repo root: a landing page, a trip page for the organiser (`
 
 With an Agent Vault key set to "Fill a test card instead of my card", step 3 is a dry run: it stops before "Complete booking" and nothing can be charged. A real booking needs a second key that can use the real card (`SELF_AGENT_PAY_LIVE_API_KEY`) **and** `TRIPSPLIT_LIVE_BOOKING=yes`. On a deployed site the booking step also asks for `TRIPSPLIT_ORGANISER_CODE`, so visitors cannot use the organiser's card. `TRIPSPLIT_STOP_ABOVE` is an optional second lock of the agent's own: above that many dollars it never clicks "Complete booking", even if Agent Vault typed the card.
 
-The wallet side runs on the Celo Sepolia test network unless `NEXT_PUBLIC_TRIPSPLIT_CHAIN=celo`. Trip records and the agent's keys are kept in `.data/trips.json` on the server, so the app needs a server with a disk, not a serverless function.
+The wallet side runs on the Celo Sepolia test network unless `NEXT_PUBLIC_TRIPSPLIT_CHAIN=celo`. Trip records and the agent's keys are kept on the server: in Postgres when `DATABASE_URL` is set (encrypted with `TRIPSPLIT_STORE_SECRET`), otherwise in `.data/trips.json` for local runs.
 
 ```bash
 npm install

@@ -55,7 +55,7 @@ const Chip = ({ name }: { name: string }) => (<span aria-hidden="true" style={{ 
 const U = ({ children }: { children: React.ReactNode }) => <span style={{ boxShadow: "inset 0 -0.07em 0 var(--accent)" }}>{children}</span>;
 
 export function Statement() {
-  const stats: [string, string][] = [["469", "Rooms matched in Lagos"], ["$14.90", "The room in our dry run"], ["0", "Card numbers the agent saw"]];
+  const stats: [string, string][] = [["469", "Rooms matched in Lagos"], ["US$60", "The room it booked for real"], ["0", "Card numbers the agent saw"]];
   return (
     <section className="statement" style={{ position: "relative", display: "grid", gridTemplateColumns: "minmax(0, 1.62fr) minmax(0, 1fr)", minHeight: "clamp(720px, 88vw, 1336px)" }}>
       <div className="wrap" style={{ paddingTop: 60, paddingBottom: 110, paddingRight: 40, display: "flex", flexDirection: "column" }}>
@@ -195,7 +195,7 @@ export function Run() {
         <div className="wrap" style={{ paddingTop: "clamp(110px, 17vh, 150px)", paddingRight: 30 }}>
           <Eyebrow>04 / 05 <span className="dim">·</span> One trip, start to finish</Eyebrow>
           <Lines className="display" style={{ fontSize: "clamp(44px, 7vw, 106px)", marginTop: 28 }} lines={["From request", <>to <S>settled.</S></>]} />
-          <p style={{ maxWidth: 420, fontSize: 16, lineHeight: 1.6, color: "var(--body)", marginTop: 30 }}>Every trip runs the same five steps. These are the ones we have actually run: a dry run on Booking.com and a three-wallet test on Celo&apos;s test network.</p>
+          <p style={{ maxWidth: 420, fontSize: 16, lineHeight: 1.6, color: "var(--body)", marginTop: 30 }}>Every trip runs the same five steps. These are the ones we have actually run: a real booking on Booking.com and a three-wallet test on Celo&apos;s test network.</p>
         </div>
         <div style={{ position: "relative" }}>
           {run.map((x, i) => (<div key={x.n} style={{ position: "absolute", inset: 0, opacity: i === idx ? 1 : 0, transition: "opacity 0.9s ease" }}><Photo name={x.photo} shade="linear-gradient(180deg, rgba(12,18,16,0.35) 0%, rgba(12,18,16,0.3) 40%, rgba(12,18,16,0.94) 100%)" /></div>))}
@@ -275,7 +275,7 @@ export function Cta() {
       </div>
       <div className="wrap" style={{ position: "relative" }}>
         <div className="mono" style={{ display: "flex", justifyContent: "space-between", gap: 20, flexWrap: "wrap", borderTop: "1px solid var(--line)", padding: "20px 0 26px" }}>
-          <span className="eyebrow">Dry runs only, for now</span><span>Celo · Agent Vault · Altana</span>
+          <span className="eyebrow">Built for Agents Open for Business</span><span>Celo · Agent Vault · Altana</span>
         </div>
       </div>
     </section>

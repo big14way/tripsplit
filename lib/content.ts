@@ -30,18 +30,18 @@ export const rules = [
 
 export const run = [
   { n: "01", title: "It understands the request", body: "“Two nights in Lagos for three of us from 12 December, under $40 each” became a city, two dates, three travellers and a budget.", photo: "step-ask" },
-  { n: "02", title: "It finds a room that fits", body: "BEN AUTO Hotel in Lagos, a Budget Double Room for US$14.90. No payment today and free cancellation before 11 December.", photo: "step-search" },
-  { n: "03", title: "It books by card", body: "Agent Vault filled the guest details and the card form on Booking.com. In this dry run it typed a test card and stopped before the last button.", photo: "step-book" },
+  { n: "02", title: "It finds a room that fits", body: "Nobleone Hotel Ltd in Lagos, a Double Room for US$60 with breakfast. No payment today and free cancellation until 10 December.", photo: "step-search" },
+  { n: "03", title: "It books by card", body: "Agent Vault filled the guest details and typed the organiser's card on Booking.com. On 28 November that booked a real room, with the card as a guarantee and nothing charged.", photo: "step-book" },
   { n: "04", title: "It collects each share", body: "On the Celo test network, each traveller's wallet paid its share to the organiser through a key capped at their limit.", photo: "step-split" },
   { n: "05", title: "It stops when told", body: "One traveller revoked. The agent was refused on her wallet straight away and kept working for the others.", photo: "step-stop" },
 ] as const;
 
 export const proofs = [
-  { who: "Booking.com", text: "The agent reached Booking.com's payment step for a US$14.90 room in Lagos and stopped before booking.", by: "Dry run", detail: "28 Nov 2026 · test card, nothing booked", href: `${REPO}/blob/main/scripts/booking-dryrun.mjs` },
-  { who: "Limits", text: "A key capped at 0.50 USDC a day paid for data over x402, then was refused the moment it tried to send more.", by: "Celo Sepolia", detail: "x402 settlement through Celo's facilitator", href: `${TX}0x8e81431c68136698bfe8ded2e635b33103f93284ede957ccf9beecb9fcdc5228` },
+  { who: "Booking.com", text: "The agent booked a real room in Lagos for US$60, paid at the hotel. Agent Vault typed the card. The agent never saw it.", by: "Real booking", detail: "28 Nov 2026 · confirmed by Booking.com's email", href: `${REPO}#what-has-been-tested-so-far` },
+  { who: "Limits", text: "Asked for a US$199.50 stay, the agent was refused. Agent Vault saw it was over the card's US$75 limit, typed nothing and paused the card.", by: "Real card", detail: "28 Nov 2026 · nothing booked", href: `${REPO}#what-has-been-tested-so-far` },
   { who: "Shares", text: "Three wallets, one agent. Each share was credited to the traveller who paid it, carrying our hackathon tag.", by: "Celo Sepolia", detail: "A traveller's 3 USDC share to the organiser", href: `${TX}0x8ecfd4121149a45bf03ec14243c79c178a7ad2214770d047cdca20a04852eb7b` },
   { who: "Revoke", text: "After one traveller revoked, the agent was refused on her wallet and carried on for the others.", by: "Celo Sepolia", detail: "The revoke transaction", href: `${TX}0x813283b1c040048d276af0d1a42589145beb1e7fd4bab402d417a4bb0e633666` },
-  { who: "Still to do", text: "Not proven yet: a real booking with a real card, and anything on Celo mainnet. The other four ran on a test network or as a dry run.", by: "Honest note", detail: "See the README for what each test covers", href: `${REPO}#what-has-been-tested-so-far` },
+  { who: "Still to do", text: "Not proven yet: anything on Celo mainnet. The booking and the limit above were real. The two wallet results ran on a test network.", by: "Honest note", detail: "See the README for what each test covers", href: `${REPO}#what-has-been-tested-so-far` },
 ] as const;
 
 export const dryRun = { hotel: "BEN AUTO Hotel", room: "Budget Double Room", city: "Lagos", total: 14.9, cancelBy: "11 Dec", nights: 1, date: "28 Nov 2026" };
