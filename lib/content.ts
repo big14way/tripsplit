@@ -37,11 +37,12 @@ export const run = [
 ] as const;
 
 export const proofs = [
-  { who: "Booking.com", text: "The agent booked a real room in Lagos for US$60, paid at the hotel. Agent Vault typed the card. The agent never saw it.", by: "Real booking", detail: "28 Nov 2026 · confirmed by Booking.com's email", href: `${REPO}#what-has-been-tested-so-far` },
-  { who: "Limits", text: "Asked for a US$199.50 stay, the agent was refused. Agent Vault saw it was over the card's US$75 limit, typed nothing and paused the card.", by: "Real card", detail: "28 Nov 2026 · nothing booked", href: `${REPO}#what-has-been-tested-so-far` },
-  { who: "Shares", text: "Three wallets, one agent. Each share was credited to the traveller who paid it, carrying our hackathon tag.", by: "Celo Sepolia", detail: "A traveller's 3 USDC share to the organiser", href: `${TX}0x8ecfd4121149a45bf03ec14243c79c178a7ad2214770d047cdca20a04852eb7b` },
-  { who: "Revoke", text: "After one traveller revoked, the agent was refused on her wallet and carried on for the others.", by: "Celo Sepolia", detail: "The revoke transaction", href: `${TX}0x813283b1c040048d276af0d1a42589145beb1e7fd4bab402d417a4bb0e633666` },
-  { who: "Still to do", text: "Not proven yet: anything on Celo mainnet. The booking and the limit above were real. The two wallet results ran on a test network.", by: "Honest note", detail: "See the README for what each test covers", href: `${REPO}#what-has-been-tested-so-far` },
+  { who: "Booking.com", text: "The agent booked a real room in Lagos for US$60, paid at the hotel. Agent Vault typed the card. The agent never saw it.", by: "Real booking", detail: "28 Nov 2026 · Booking.com's email, with the booking number hidden", href: `${REPO}/blob/main/docs/proof/booking-email-redacted.jpg` },
+  { who: "Limits", text: "Asked for a US$199.50 stay, the agent was refused. Agent Vault saw it was over the card's US$75 limit, typed nothing and paused the card.", by: "Real card", detail: "28 Nov 2026 · Agent Vault's own record", href: `${REPO}/blob/main/docs/proof/agent-vault-limit-events.jpg` },
+  { who: "Deposits", text: "The agent collected a traveller's deposit into the organiser's wallet and later sent it back, each time under that wallet's own key, carrying our hackathon tag.", by: "Celo mainnet", detail: "The collect, on Celoscan", href: "https://celoscan.io/tx/0x0544c12d67f8389e19d3f037e858ee40d8475f5c7c298f9670a576575431f884" },
+  { who: "Paying its way", text: "The agent bought a flight search from buy for 2 cents over x402, from the organiser's wallet under the same key. Celo's facilitator settled it.", by: "Celo mainnet", detail: "The x402 payment, on Celoscan", href: "https://celoscan.io/tx/0x12c9b94f383f9d389428fb4d7addf44d94eb0401497e400708754ddc0e7acca0" },
+  { who: "Revoke", text: "The traveller took the key back. The agent then tried to move one cent with it and was refused.", by: "Celo mainnet", detail: "The revoke, on Celoscan", href: "https://celoscan.io/tx/0x3ef9619f6457799182aa4c42d2e9468e14cf0309cfe64e5788ec7d5eb2240dce" },
+  { who: "Still to do", text: "Not proven yet: an independent user. Both wallets in the mainnet run belong to the builder, who funded them.", by: "Honest note", detail: "See the README for what each test covers", href: `${REPO}#not-done` },
 ] as const;
 
 export const dryRun = { hotel: "BEN AUTO Hotel", room: "Budget Double Room", city: "Lagos", total: 14.9, cancelBy: "11 Dec", nights: 1, date: "28 Nov 2026" };

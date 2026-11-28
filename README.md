@@ -34,7 +34,7 @@ No keys, wallet or account are needed for any of these.
    npm run verify
    ```
 
-   **You should see** 13 lines starting `PASS` and then `Every check passed.` The script reads a public Celo RPC: the five transactions succeeded, the ERC-8004 registry minted agent #10172 to the organiser's wallet, Celo's `@celo/attribution-tags` reads the tag `celo_4547734d6ff4` on both transfers and credits the paying wallet, the x402 payment was sent by Celo's facilitator to buy, and the traveller's wallet no longer holds the agent's key.
+   **You should see** 14 lines starting `PASS`, one `INFO` line, and then `Every check passed.` The script reads a public Celo RPC: the five transactions succeeded, the ERC-8004 registry minted agent #10172 to the organiser's wallet, Celo's `@celo/attribution-tags` reads the tag `celo_4547734d6ff4` on both transfers and credits the paying wallet, the x402 payment was sent by Celo's facilitator to buy, and the traveller's wallet no longer holds the agent's key.
 3. Open https://tripsplithq.vercel.app/trip. **You should see** the agent read the request, then search Booking.com live through Agent Vault's browser (one to four minutes) and show a room with free cancellation and nothing to pay today. The search only reads. Booking from the live site is a dry run and asks for the organiser's code, so a visitor cannot use the organiser's card.
 
 Running the whole app yourself needs your own Agent Vault key and Anthropic key; see "The web page" and "Run the tests yourself".
@@ -55,7 +55,7 @@ Running the whole app yourself needs your own Agent Vault key and Anthropic key;
 | Agent Vault: public X post with a demo clip and the repo link, tagging @selfxyz and @Celo | Not posted yet |
 | Altana: agent acts from an Altana wallet on Celo mainnet | Collect and refund, each sent from a wallet under the agent's session key |
 | Altana: a session key with a spend cap, contract allowlist, or expiry | `transfer` on USD₮ only, a daily cap (2.50 on the organiser's wallet, 1.25 on the traveller's), expiry 5 December 2026 (`lib/agent.ts`, `lib/wallet-client.ts`) |
-| Altana: the demo shows a revoke transaction and the agent being stopped | [`0x3ef9619f…0dce`](https://celoscan.io/tx/0x3ef9619f6457799182aa4c42d2e9468e14cf0309cfe64e5788ec7d5eb2240dce); two seconds later the agent's attempt was refused, and the trip page shows it and can repeat it |
+| Altana: the demo shows a revoke transaction and the agent being stopped | [`0x3ef9619f…0dce`](https://celoscan.io/tx/0x3ef9619f6457799182aa4c42d2e9468e14cf0309cfe64e5788ec7d5eb2240dce); the agent's next attempt with that key was refused, and the trip page shows the latest refusal and can repeat it |
 | A named user and a real job done | The organiser is the builder, Godswill Idolor, booking a real stay for three in Lagos, 12 to 14 December. The second wallet was his own, on his phone, and he funded it, so it is **not** an independent user |
 
 ## What each sponsor's technology does here
@@ -63,6 +63,19 @@ Running the whole app yourself needs your own Agent Vault key and Anthropic key;
 - **Agent Vault** runs the browser that searches and books, holds the card and the guest details, types them into Booking.com, and enforces the spending limit. Without it the agent would need the card number.
 - **Altana** gives each person a passkey wallet and enforces the agent's key on-chain: which function, which token, how much a day, until when. Without it the agent would need custody of the money or a blanket approval.
 - **Celo** is where the deposits settle in USD₮, where the agent's ERC-8004 identity lives, and whose x402 facilitator settles the agent's payment to **buy** for the flight search.
+
+## Evidence for the card side
+
+The chain cannot show a hotel booking, so these are the records from the two services involved, captured from the organiser's own browser on 28 November 2026. The booking number and PIN are covered.
+
+| What | Record |
+|---|---|
+| Booking.com's confirmation email for the real booking | [`docs/proof/booking-email-redacted.jpg`](docs/proof/booking-email-redacted.jpg) |
+| Agent Vault's record of that session: details filled, card number filled, checkout confirmed | [`docs/proof/agent-vault-booking-session.jpg`](docs/proof/agent-vault-booking-session.jpg) |
+| Agent Vault's record of the week-long attempt, ending "Denied: Spending limit reached" | [`docs/proof/agent-vault-limit-session.jpg`](docs/proof/agent-vault-limit-session.jpg) |
+| Agent Vault's activity: declined, "over per-transaction limit ($75.00)", card auto-paused | [`docs/proof/agent-vault-limit-events.jpg`](docs/proof/agent-vault-limit-events.jpg) |
+
+These are screenshots, so they show what the services recorded, not something a reader can re-run.
 
 ## Not done
 
@@ -81,7 +94,7 @@ One trip, on the live site: the organiser's wallet and one traveller's wallet, e
 | The agent collects the traveller's 0.50 USD₮ deposit, from the traveller's wallet under the traveller's key | [`0x0544c12d…f884`](https://celoscan.io/tx/0x0544c12d67f8389e19d3f037e858ee40d8475f5c7c298f9670a576575431f884) | `verifyTx`: codes `altana`, `celo_4547734d6ff4`; sender is the traveller's wallet |
 | The agent sends the deposit back, from the organiser's wallet under the organiser's key | [`0xfd68f249…1f62`](https://celoscan.io/tx/0xfd68f2490936a1e26e237e779698d37996e1fa10b1c372b3d73409feaced1f62) | `verifyTx`: codes `altana`, `celo_4547734d6ff4`; sender is the organiser's wallet |
 | The agent buys one flight search from [buy](https://gateway.usebuy.ai) over x402 for US$0.023, from the organiser's wallet under the same key | [`0x12c9b94f…cca0`](https://celoscan.io/tx/0x12c9b94f383f9d389428fb4d7addf44d94eb0401497e400708754ddc0e7acca0) | Sent by Celo's x402 facilitator (`0x0d74…fb48`); 0.023 USD₮ from the wallet to buy. No attribution tag: facilitator settlements carry none |
-| The traveller takes the key back | [`0x3ef9619f…0dce`](https://celoscan.io/tx/0x3ef9619f6457799182aa4c42d2e9468e14cf0309cfe64e5788ec7d5eb2240dce) | The wallet no longer holds the key. Two seconds later the agent tried to move one cent with it and the relay refused ("Key hash … is unknown"); the trip page keeps that answer |
+| The traveller takes the key back | [`0x3ef9619f…0dce`](https://celoscan.io/tx/0x3ef9619f6457799182aa4c42d2e9468e14cf0309cfe64e5788ec7d5eb2240dce) | The wallet no longer holds the key. Straight after it, the server had the agent try to move one cent with the old key, and the relay refused ("Key hash … is unknown"). Anyone on the trip can make it try again, so the trip page shows the time of the latest attempt, not the first |
 
 Read this with three cautions. The traveller's wallet was funded by the organiser, so it is not an independent user. The relay fees were paid by the wallets themselves in USD₮ (about half a cent a transfer). And at the time of writing, the hackathon playground's own tag check does not yet recognise transactions that Altana's relay submits, although Celo's `@celo/attribution-tags` 0.7.0 reads both transfers as tagged and sent by these wallets; this has been reported to the organisers.
 

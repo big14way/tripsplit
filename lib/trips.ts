@@ -18,7 +18,7 @@ export type Member = {
   /** The transaction in which the wallet took its key back, as the browser reported it. */
   revokeTx?: string | null;
 };
-export type Stopped = { at: string; refused: boolean; plain: string; said: string };
+export type Stopped = { at: string; refused: boolean; plain: string; said: string; firstAt?: string; tries?: number };
 /** One flight search the agent bought over x402, paid from the organiser's wallet under the agent's key. */
 export type Flights = {
   origin: string; destination: string; date: string; at: string;

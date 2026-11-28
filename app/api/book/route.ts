@@ -24,7 +24,8 @@ export async function GET() {
     const s = await vaultStatus();
     // Live needs both: the switch, and a key that can use the real card.
     const mode = liveSwitch() && s.realCard ? "live" : s.testCard ? "dry-run" : "dry-run-no-card";
-    return NextResponse.json({ mode, card: s.card, missingDetails: s.missingDetails, needsCode: deployed });
+    // On a deployed site visitors do not need to know which card is saved, so its brand and last digits stay private.
+    return NextResponse.json({ mode, card: deployed ? null : s.card, cardSaved: !!s.card, missingDetails: deployed ? [] : s.missingDetails, needsCode: deployed });
   } catch { return NextResponse.json({ mode: "unavailable", card: null, missingDetails: [], needsCode: deployed }, { status: 503 }); }
 }
 

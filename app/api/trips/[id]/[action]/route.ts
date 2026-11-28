@@ -49,7 +49,7 @@ const actions: Record<string, (trip: Trip, b: Record<string, unknown>) => Promis
     if (m.key !== "revoked") throw new Refuse(409, "This wallet's key has not been taken back.");
     const out = await tryStoppedKey(m, elsewhere(trip, m));
     if (!out) { m.key = "granted"; throw new Refuse(409, "The wallet holds the agent's key again, so nothing was tried."); }
-    m.stopped = out;
+    m.stopped = { ...out, firstAt: m.stopped?.firstAt ?? m.stopped?.at ?? out.at, tries: (m.stopped?.tries ?? 1) + 1 };
     // A revoke link can be added later, but only one the chain confirms came from this wallet.
     if (!m.revokeTx && typeof b.hash === "string" && /^0x[0-9a-fA-F]{64}$/.test(b.hash) && (await walletActedIn(m.wallet, b.hash))) m.revokeTx = b.hash;
   },

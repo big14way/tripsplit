@@ -12,7 +12,7 @@ const nightsBetween = (a: string | null, b: string | null) => (a && b ? Math.max
 const money = (n: number) => `$${n.toFixed(2)}`;
 type Room = { url: string | null; hotel: string; room: string | null; address: string | null; total: number; totalText: string; schedule: string | null; cancellation: string | null; each: number; travellers: number; foundAt: string; matched: number | null; rank: number; overBudget?: boolean };
 type Booking = { status: "idle" | "running" | "done" | "error"; log: string[]; error?: string; code?: string | null; result?: { status: string; note?: string | null; testCard: boolean; cardAsked: boolean; totalText: string; hotel: string } };
-type Vault = { mode: "dry-run" | "live" | "dry-run-no-card" | "unavailable"; card: { brand: string; last4: string } | null; missingDetails: string[]; needsCode: boolean };
+type Vault = { mode: "dry-run" | "live" | "dry-run-no-card" | "unavailable"; card: { brand: string; last4: string } | null; cardSaved?: boolean; missingDetails: string[]; needsCode: boolean };
 type Search = { status: "idle" | "running" | "done" | "error"; log: string[]; room?: Room; error?: string };
 
 export default function TripView() {
@@ -52,7 +52,7 @@ export default function TripView() {
         const ask = () => fetch("/api/search", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ city: trip.city, country: trip.country, check_in: trip.check_in, check_out: trip.check_out, travellers: trip.travellers, budget_per_person_usd: trip.budget_per_person_usd }) });
         let res = await ask();
         // The agent has one browser. If it is still closing the last session, wait and ask again.
-        for (let tries = 0; res.status === 429 && tries < 6; tries++) { await new Promise((r) => setTimeout(r, 5000)); if (ctl.signal.aborted) return; res = await ask(); }
+        for (let tries = 0; res.status === 429 && tries < 36; tries++) { if (tries === 1) setSearch((s) => ({ ...s, log: ["The agent has one browser and it is on another search. Waiting for it (up to three minutes)"] })); await new Promise((r) => setTimeout(r, 5000)); if (ctl.signal.aborted) return; res = await ask(); }
         const reader = res.body!.getReader(); const dec = new TextDecoder(); let buf = "";
         for (;;) {
           const { value, done } = await reader.read(); if (done) break;
@@ -167,7 +167,7 @@ export default function TripView() {
           {live && room && (
             <p style={{ margin: "18px 0 0", color: "var(--ink)" }}>Found live: {room.room ? `the ${room.room} at ` : ""}{room.hotel}{room.address ? `, ${room.address}` : ""}. {room.totalText} for the stay, which is {money(room.each)} each. {room.schedule ?? "No payment today."} {room.cancellation ?? ""}{room.overBudget ? " This is the cheapest room that passed the rules, and it is over the budget you gave." : ""}</p>
           )}
-          {search.status === "error" && <p style={{ margin: "18px 0 0", color: "var(--accent-soft)" }}>{search.error} The figures below fall back to the room from our dry run on {dryRun.date}: the {dryRun.room} at {dryRun.hotel}, {money(dryRun.total)}.</p>}
+          {search.status === "error" && <p style={{ margin: "18px 0 0", color: "var(--accent-soft)" }}>{search.error} No live room was found this time. The figures on this page are only an example, from a dry run on {dryRun.date}: the {dryRun.room} at {dryRun.hotel}, {money(dryRun.total)}. Reload to search again.</p>}
           {search.status === "idle" && state.status !== "loading" && <p style={{ margin: "18px 0 0" }}>Until a search runs, the figures on this page are the room from our dry run on {dryRun.date}: the {dryRun.room} at {dryRun.hotel} in {dryRun.city}, {money(dryRun.total)} for one night.</p>}
           <p style={{ margin: "18px 0 0" }}>The search only reads. Nothing of yours is used until you approve below.</p>
         </div>
@@ -181,7 +181,7 @@ export default function TripView() {
           <p style={{ fontSize: "clamp(18px, 1.52vw, 23px)", lineHeight: 1.4, letterSpacing: "-0.015em", maxWidth: 760, margin: "26px 0 0" }}>{room.room ? `${room.room}, ` : ""}{room.hotel}. {money(room.each)} each for {n} {n === 1 ? "traveller" : "travellers"}. {room.schedule ?? "No payment today."} {room.cancellation ?? ""}</p>
           <FadeUp style={{ marginTop: 34, display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center" }}>
             <div className="bar" style={{ width: "min(100%, 820px)" }}>
-              {([["Total", room.totalText], ["Pay today", "$0.00"], ["Card", vault?.card ? `Ending ${vault.card.last4}` : "None saved"], ["Mode", vault?.mode === "live" ? "Real booking" : "Dry run"]] as const).map(([l, v]) => (<div key={l} className="bar-field"><span className="mono" style={{ color: "var(--muted)" }}>{l}</span><span className="val">{v}</span></div>))}
+              {([["Total", room.totalText], ["Pay today", "$0.00"], ["Card", vault?.card ? `Ending ${vault.card.last4}` : vault?.cardSaved ? "The organiser's" : "None saved"], ["Mode", vault?.mode === "live" ? "Real booking" : "Dry run"]] as const).map(([l, v]) => (<div key={l} className="bar-field"><span className="mono" style={{ color: "var(--muted)" }}>{l}</span><span className="val">{v}</span></div>))}
               <button type="button" onClick={approve} disabled={booking.status === "running" || !room.url || vault?.mode === "unavailable" || (vault?.needsCode && code.length < 8)} className="pill pill-accent" style={{ opacity: booking.status === "running" || !room.url ? 0.55 : 1 }}>{booking.status === "running" ? "Working…" : booking.status === "done" ? "Run it again" : "Approve"} <Arrow /></button>
             </div>
             {vault?.needsCode && <input value={code} onChange={(e) => setCode(e.target.value)} type="password" autoComplete="off" placeholder="Organiser's code" aria-label="Organiser's code" style={{ height: 56, borderRadius: 999, border: "1px solid var(--line)", background: "transparent", padding: "0 22px", width: 220, outline: 0 }} />}
