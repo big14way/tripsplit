@@ -85,7 +85,8 @@ export async function* bookRoom(req, { live = false } = {}) {
 
     // Read the terms again BEFORE the first fill. After a fill, Agent Vault stops the agent reading the page.
     let terms = readTerms(await snapshotAll(page));
-    if (terms.total === null) { await sleep(4000); terms = readTerms(await snapshotAll(page)); }
+    for (let i = 0; i < 7 && terms.total === null; i++) { await sleep(3000); terms = readTerms(await snapshotAll(page)); } // the price can arrive well after the page
+    if (process.env.SEARCH_DEBUG) { const fs = await import("node:fs"); fs.writeFileSync(`${process.env.SEARCH_DEBUG}/book-details.txt`, await snapshotAll(page)); }
     if (!same(terms.hotel, hotel)) { yield { error: `The page is for “${terms.hotel ?? "another hotel"}”, not the hotel you approved. Stopped.` }; return; }
     if (req.room && terms.room && !same(terms.room, req.room)) { yield { error: `The page is for the ${terms.room}, not the ${req.room} you approved. Stopped.` }; return; }
     if (terms.total === null) { yield { error: "The total could not be read, so the agent stopped." }; return; }

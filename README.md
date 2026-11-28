@@ -3,9 +3,9 @@
 An agent that books a group trip and settles who owes what. It is being built for the Celo "Agents Open for Business" hackathon.
 
 - The hotel is paid by card through [Agent Vault](https://agentvault.io), so the agent never sees the card number.
-- Each traveller's share is paid in stablecoins on Celo from their own [Altana](https://altana.network) wallet, under a spending limit they set and can revoke.
+- The room is paid at the hotel, so nobody pays a whole share up front. Each traveller puts down a small deposit to the organiser, whose card guarantees the room. The agent moves it in stablecoins on Celo from the traveller's own [Altana](https://altana.network) wallet, under a key the traveller gives it and can take back, and sends it back if the booking is cancelled.
 
-**Status: work in progress.** The two halves have been tested separately and are not joined into one agent yet.
+**Status: work in progress.** Both halves now run from the same web page. The wallet half has only run on the Celo Sepolia test network, and no real booking has been made yet.
 
 ## What has been tested so far
 
@@ -17,20 +17,25 @@ An agent that books a group trip and settles who owes what. It is being built fo
 | Booking.com dry run: find a free-cancellation, pay-at-property room, fill guest details and the card form, stop before "Complete booking" | Test-card key, nothing booked | Passed |
 | Live room search from the web page (`src/search.mjs`): Lagos and Accra, real dates, terms read from the page | Read-only, nothing filled | Passed |
 | Search then approve from the web page (`src/book.mjs`): terms re-checked, details and card form filled, stopped before "Complete booking" | Test-card key, nothing booked | Passed |
+| Wallet side through the page's own API (`scripts/wallets-test.mjs`, 20 checks): a traveller's passkey wallet gives the agent a key using only the agent's public key, the agent collects the deposit, the organiser's wallet refunds it, the traveller takes the key back. Both transfers read back with the hackathon tag, credited to the paying wallet | Celo Sepolia (testnet) | Passed |
+| The split page in a real browser (`scripts/ui-wallet-test.mjs`): two separate browsers with simulated passkey devices join, fund, give keys, collect, refund, revoke, and register the agent's ERC-8004 identity | Celo Sepolia (testnet) | Passed in full once (13 of 13). After later edits to the cost estimate and wording it was not re-run to the end, because the test account ran out of test USDC |
 
-Nothing has run on Celo mainnet yet.
+Nothing has run on Celo mainnet yet, and no real booking has been made. The real-booking path follows Agent Vault's rules (spending limit checked against the total, security code typed by the card holder, bank checks handed to the card holder, one submit) but has never been run.
 
 ## The web page
 
-A Next.js app at the repo root: a landing page and a trip page.
+A Next.js app at the repo root: a landing page, a trip page for the organiser (`/trip`), and a split page for the group (`/t/<id>`).
 
 1. You type where, when and how many. Claude Haiku turns that into a city, dates and a head count.
 2. The agent searches Booking.com live through Agent Vault's browser (one to three minutes, read-only). It only accepts a hotel rate that states free cancellation and no prepayment, and it passes over rooms that take no card.
 3. You approve. The agent goes back to that hotel, checks the terms and the price again, fills your details from Agent Vault tokens and has Agent Vault type the card.
+4. You open the split and send the link to the others. Each person joins from their own browser with a passkey, which makes an Altana wallet only their device can sign for. There is no seed phrase and no extension.
+5. Each traveller funds their wallet and gives the agent a key. The key can only call `transfer` on one stablecoin, up to a daily cap (the deposit plus room for the relay fee), and it expires. The browser needs only the agent's public key; the agent's secret stays on the server. The server then reads the wallet on-chain instead of trusting the browser.
+6. You collect. The agent moves each deposit to your wallet. If the booking is cancelled, it sends each one back from your wallet under your own key. Anyone can take their key back at any time. Every transfer is read back with `@celo/attribution-tags` and shown with its tag.
 
-With an Agent Vault key set to "Fill a test card instead of my card", step 3 is a dry run: it stops before "Complete booking" and nothing can be charged. A real booking needs a real-card key **and** `TRIPSPLIT_LIVE_BOOKING=yes`; that path is written but has not been run. On a deployed site the booking step also asks for `TRIPSPLIT_ORGANISER_CODE`, so visitors cannot use the organiser's card.
+With an Agent Vault key set to "Fill a test card instead of my card", step 3 is a dry run: it stops before "Complete booking" and nothing can be charged. A real booking needs a second key that can use the real card (`SELF_AGENT_PAY_LIVE_API_KEY`) **and** `TRIPSPLIT_LIVE_BOOKING=yes`. On a deployed site the booking step also asks for `TRIPSPLIT_ORGANISER_CODE`, so visitors cannot use the organiser's card.
 
-Connecting wallets is not wired into the page yet, so the grant/revoke table is a preview.
+The wallet side runs on the Celo Sepolia test network unless `NEXT_PUBLIC_TRIPSPLIT_CHAIN=celo`. Trip records and the agent's keys are kept in `.data/trips.json` on the server, so the app needs a server with a disk, not a serverless function.
 
 ```bash
 npm install
@@ -57,11 +62,21 @@ cp .env.example .env     # add an Agent Vault API key set to "Fill a test card i
 node scripts/vault-catalog.mjs
 node scripts/vault-demo-checkout.mjs
 node scripts/e2e-dry.mjs          # search, then dry-run the booking step; stops before the final button
+
+# The wallet side, against the running page (needs spike/.env with a funded test account)
+npm run dev -- -p 3210
+node scripts/wallets-test.mjs     # two wallets through the page's API
+node scripts/ui-wallet-test.mjs   # the split page in a browser, with simulated passkeys (needs Brave)
 ```
 
 With a test-card key the booking step can only dry-run. It stops if the hotel, the room, the price or the terms differ from what was approved.
 
 ## Honest notes
 
+- A key limits which function the agent may call, on which token, how much a day and until when. It cannot fix who receives the transfer, so a traveller is trusting the agent to send the deposit to the organiser and nowhere else. The cap is what bounds that trust.
+- The relay's fee comes out of the same wallet and counts against the same cap, which is why the cap is the deposit plus a margin.
+- On Celo mainnet a wallet's first key costs about 18.8 CELO for the public key registry (read from the relay's quote on 28 November 2026), and only CELO is accepted for it. Later keys on the same wallet cost half that.
+- A passkey wallet belongs to the site it was made on. A wallet made on `localhost` cannot be used on the deployed site.
+- After Agent Vault types a card, the agent can no longer read the page. A real booking's confirmation number reaches the organiser by email from Booking.com, not through the agent.
 - In the testnet simulation the organiser funded the other two wallets. On mainnet that means those wallets are not independent users, and this README will say so wherever it applies.
 - x402 settlements made through Celo's facilitator carry no attribution tag today; only the agent's direct transfers do.

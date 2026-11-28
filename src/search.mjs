@@ -92,7 +92,7 @@ export async function* findRoom(req, { maxTries = 6, requireCard = true } = {}) 
         await page.waitForSelector('h2:has-text("Your price summary")', { timeout: 8000 }).catch(() => {});
         await sleep(1500);
         let snap = await snapshotAll(page);
-        if (readTerms(snap).total === null) { await sleep(4000); snap = await snapshotAll(page); }
+        for (let w = 0; w < 6 && readTerms(snap).total === null; w++) { await sleep(3000); snap = await snapshotAll(page); } // the price can arrive well after the page
         if (process.env.SEARCH_FORCE_SKIP && i < Number(process.env.SEARCH_FORCE_SKIP)) { yield { step: "skip", text: `Result ${i + 1}: skipped on purpose (test)` }; continue; }
         if (process.env.SEARCH_DEBUG) (await import("node:fs")).writeFileSync(`${process.env.SEARCH_DEBUG}/details-${i}.txt`, snap);
         const terms = readTerms(snap);

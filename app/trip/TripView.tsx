@@ -1,7 +1,8 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { CHAIN_NAME, TOKEN } from "@/lib/chain";
 import { dryRun, steps } from "@/lib/content";
 import { Arrow, EASE, Eyebrow, FadeUp, Lines, Photo, StepLine } from "@/components/ui";
 
@@ -10,7 +11,7 @@ const fmt = (d: string | null) => (d ? new Intl.DateTimeFormat("en-GB", { day: "
 const nightsBetween = (a: string | null, b: string | null) => (a && b ? Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 86400000)) : null);
 const money = (n: number) => `$${n.toFixed(2)}`;
 type Room = { url: string | null; hotel: string; room: string | null; address: string | null; total: number; totalText: string; schedule: string | null; cancellation: string | null; each: number; travellers: number; foundAt: string; matched: number | null; rank: number; overBudget?: boolean };
-type Booking = { status: "idle" | "running" | "done" | "error"; log: string[]; error?: string; result?: { status: string; testCard: boolean; cardAsked: boolean; totalText: string; hotel: string; pageErrors?: string[] } };
+type Booking = { status: "idle" | "running" | "done" | "error"; log: string[]; error?: string; code?: string | null; result?: { status: string; note?: string | null; testCard: boolean; cardAsked: boolean; totalText: string; hotel: string } };
 type Vault = { mode: "dry-run" | "live" | "dry-run-no-card" | "unavailable"; card: { brand: string; last4: string } | null; missingDetails: string[]; needsCode: boolean };
 type Search = { status: "idle" | "running" | "done" | "error"; log: string[]; room?: Room; error?: string };
 
@@ -25,7 +26,9 @@ export default function TripView() {
   const [vault, setVault] = useState<Vault | null>(null);
   const [code, setCode] = useState("");
   useEffect(() => { fetch("/api/book").then((r) => r.json()).then(setVault).catch(() => setVault({ mode: "unavailable", card: null, missingDetails: [], needsCode: false })); }, []);
-  const [granted, setGranted] = useState<Record<number, boolean>>({ 0: true });
+  const router = useRouter();
+  const [deposit, setDeposit] = useState("");
+  const [opening, setOpening] = useState<{ busy: boolean; error?: string }>({ busy: false });
 
   useEffect(() => {
     let off = false; setState({ status: "loading" });
@@ -84,7 +87,7 @@ export default function TripView() {
           if (!l.trim()) continue; const ev = JSON.parse(l);
           if (ev.text) setBooking((s) => ({ ...s, log: [...s.log, ev.text] }));
           if (ev.result) setBooking((s) => ({ ...s, status: "done", result: ev.result }));
-          if (ev.error) setBooking((s) => ({ ...s, status: "error", error: ev.error }));
+          if (ev.error) setBooking((s) => ({ ...s, status: "error", error: ev.error, code: ev.code ?? null }));
         }
       }
       setBooking((s) => (s.status === "running" ? { ...s, status: "error", error: "The booking step ended without an answer. Nothing was booked." } : s));
@@ -101,6 +104,22 @@ export default function TripView() {
   const limit = Math.ceil((share + 1) * 2) / 2; // share plus room for the agent's own fees
   const city = trip?.city ?? where;
   const names = useMemo(() => Array.from({ length: n }, (_, i) => (i === 0 ? "You, the organiser" : `Traveller ${i + 1}`)), [n]);
+  const suggested = Math.max(0.5, Math.round(share * 0.05 * 2) / 2); // about 5% of a share, in half dollars
+  const depositNow = deposit === "" ? suggested : Number(deposit);
+
+  // Opens a trip the others can join from their own phones. Only a record is made: no wallet or card is touched.
+  async function openSplit() {
+    if (!room || !trip) return;
+    setOpening({ busy: true });
+    try {
+      const r = await fetch("/api/trips", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ city, check_in: trip.check_in, check_out: trip.check_out, travellers: n, deposit: depositNow, room: { hotel: room.hotel, room: room.room, total: room.total, totalText: room.totalText, cancellation: room.cancellation } }) });
+      const j = await r.json(); if (!r.ok) { setOpening({ busy: false, error: j.error }); return; }
+      localStorage.setItem(`tripsplit:org:${j.id}`, j.organiserToken);
+      const st = booking.result?.status;
+      if (st === "booked" || st === "dry-run") await fetch(`/api/trips/${j.id}/booking`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ organiserToken: j.organiserToken, status: st }) }).catch(() => {});
+      router.push(`/t/${j.id}`);
+    } catch { setOpening({ busy: false, error: "The trip could not be opened. Try again." }); }
+  }
   const s = steps[step];
 
   const understood = state.status === "loading" ? "Reading your request…" : state.status === "error" ? "The agent could not read that request." : trip?.missing.length ? "The agent needs one more thing from you." :
@@ -168,7 +187,7 @@ export default function TripView() {
             {vault?.needsCode && <input value={code} onChange={(e) => setCode(e.target.value)} type="password" autoComplete="off" placeholder="Organiser's code" aria-label="Organiser's code" style={{ height: 56, borderRadius: 999, border: "1px solid var(--line)", background: "transparent", padding: "0 22px", width: 220, outline: 0 }} />}
           </FadeUp>
           <p className="mono" style={{ color: "var(--accent-soft)", marginTop: 18, maxWidth: 820, textTransform: "none", letterSpacing: "0.02em", fontSize: 13, lineHeight: 1.6 }}>
-            {vault?.mode === "live" ? "This will make a real booking in your name with your saved card as the guarantee." : vault?.mode === "dry-run-no-card" ? "Dry run: the agent goes to the final step, leaves the card form empty and stops before “Complete booking”." : vault?.mode === "unavailable" ? "Agent Vault is not reachable, so the booking step is switched off." : "Dry run: Agent Vault types its test card, never yours, and the agent stops before “Complete booking”. Nothing is booked."}
+            {vault?.mode === "live" ? "This makes a real booking in your name, with your saved card as the guarantee. Nothing is charged today, and it can be cancelled free before the date above. Agent Vault checks the total against your spending limit before it types the card." : vault?.mode === "dry-run-no-card" ? "Dry run: the agent goes to the final step, leaves the card form empty and stops before “Complete booking”." : vault?.mode === "unavailable" ? "Agent Vault is not reachable, so the booking step is switched off." : "Dry run: Agent Vault types its test card, never yours, and the agent stops before “Complete booking”. Nothing is booked."}
             {vault?.missingDetails.length ? ` Missing in Agent Vault: ${vault.missingDetails.join(", ").replace(/_/g, " ")}.` : ""}
           </p>
           {(booking.status !== "idle") && (
@@ -176,14 +195,14 @@ export default function TripView() {
               <div className="mono eyebrow">{booking.status === "running" ? "The agent is at the hotel's checkout now" : "What the agent just did"}</div>
               <ul style={{ listStyle: "none", padding: 0, margin: "16px 0 0", display: "grid", gap: 10, fontSize: 16, lineHeight: 1.45 }}>
                 {booking.log.map((l, i) => (<motion.li key={i + l} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE }} style={{ display: "flex", gap: 12 }}><span className="mono" style={{ color: "var(--accent)" }}>{String(i + 1).padStart(2, "0")}</span><span>{l}</span></motion.li>))}
-                {booking.status === "running" && <li style={{ opacity: 0.6, fontSize: 15 }}>About a minute. If Agent Vault asks you to approve something, it will wait for you.</li>}
+                {booking.status === "running" && <li style={{ opacity: 0.6, fontSize: 15 }}>{vault?.mode === "live" ? "A few minutes. Keep your Agent Vault dashboard or email open: it may ask you for the card's security code or a bank check, and the agent waits for you." : "About a minute."}</li>}
               </ul>
               {booking.status === "done" && booking.result && (
                 <p style={{ fontSize: "clamp(20px, 1.9vw, 28px)", fontWeight: 600, letterSpacing: "-0.03em", lineHeight: 1.2, margin: "24px 0 0" }}>
-                  {booking.result.status === "dry-run" ? "Stopped before “Complete booking”. Nothing is booked, and nothing can be charged." : booking.result.status === "submitted" ? "Booking submitted. Booking.com sends the confirmation to your email; the agent cannot read the page after a card fill." : booking.result.status === "needs-you" ? "Your bank is asking for a code. Finish that step yourself; the agent stops here." : `Booking.com did not accept it${booking.result.pageErrors?.length ? `: ${booking.result.pageErrors[0]}` : "."}`}
+                  {booking.result.status === "dry-run" ? "Stopped before “Complete booking”. Nothing is booked, and nothing can be charged." : booking.result.status === "booked" ? "Booked. Booking.com emails the confirmation to you; the agent cannot read the page after a card is typed. Cancel free before the date above." : booking.result.status === "needs-you" ? `Your bank's check was not finished, so the agent stopped. ${booking.result.note ?? ""} Check your email before trying again.` : booking.result.status === "rejected" ? "Booking.com did not take the booking. Nothing is booked." : "The agent clicked “Complete booking” once and could not confirm the result. Your card number reached Booking.com. Check your email for a confirmation before doing anything else."}
                 </p>
               )}
-              {booking.status === "error" && <p style={{ fontSize: 18, color: "var(--accent-soft)", margin: "22px 0 0" }}>{booking.error}</p>}
+              {booking.status === "error" && <p style={{ fontSize: booking.code === "limit_reached" ? "clamp(20px, 1.9vw, 28px)" : 18, fontWeight: booking.code === "limit_reached" ? 600 : 400, letterSpacing: booking.code === "limit_reached" ? "-0.03em" : undefined, lineHeight: 1.25, color: booking.code === "limit_reached" ? "var(--ink)" : "var(--accent-soft)", margin: "22px 0 0" }}>{booking.error}</p>}
             </div>
           )}
         </section>
@@ -232,21 +251,28 @@ export default function TripView() {
       {/* shares and limits: the template's dates and prices table */}
       <section id="shares" className="wrap" style={{ paddingBottom: 140, scrollMarginTop: 100 }}>
         <Eyebrow>Who pays what</Eyebrow>
-        <Lines className="display" style={{ fontSize: "clamp(46px, 7.2vw, 109px)", marginTop: 26 }} lines={[<>Shares and <span className="serif">limits.</span></>]} />
+        <Lines className="display" style={{ fontSize: "clamp(46px, 7.2vw, 109px)", marginTop: 26 }} lines={[<>Shares and <span className="serif">deposits.</span></>]} />
         <div style={{ marginTop: 56, borderTop: "1px solid var(--line)" }}>
-          {names.map((name, i) => {
-            const on = !!granted[i];
-            return (
-              <FadeUp key={name} delay={i * 0.06} className="share-row" style={{ display: "grid", gridTemplateColumns: "minmax(0, 2.1fr) minmax(0, 1.3fr) minmax(0, 1.2fr) auto", alignItems: "center", gap: 20, padding: "22px 0", borderBottom: "1px solid var(--line)" }}>
-                <span style={{ fontSize: "clamp(26px, 2.7vw, 41px)", fontWeight: 600, letterSpacing: "-0.04em", lineHeight: 1.05 }}>{name}</span>
-                <span style={{ fontSize: "clamp(18px, 1.5vw, 22px)", fontWeight: 600, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" }}>{i === 0 ? money(total) : money(share)} <span className="mono" style={{ opacity: 0.6, marginLeft: 8 }}>{i === 0 ? "On the card" : "Their share"}</span></span>
-                <span className="mono" style={{ color: on ? "var(--accent-soft)" : "rgba(248,244,235,0.55)" }}>{on ? `Limit ${money(i === 0 ? 1 : limit)} a day` : "No key granted"}</span>
-                <button type="button" onClick={() => setGranted((g) => ({ ...g, [i]: !on }))} className={`pill pill-sm ${on ? "pill-ghost" : "pill-accent"}`} style={{ justifySelf: "end", minWidth: 132 }}>{on ? "Revoke" : "Grant key"} <Arrow size={12} /></button>
-              </FadeUp>
-            );
-          })}
+          {names.map((name, i) => (
+            <FadeUp key={name} delay={i * 0.06} className="share-row" style={{ display: "grid", gridTemplateColumns: "minmax(0, 2.1fr) minmax(0, 1.4fr) minmax(0, 1.5fr)", alignItems: "center", gap: 20, padding: "22px 0", borderBottom: "1px solid var(--line)" }}>
+              <span style={{ fontSize: "clamp(26px, 2.7vw, 41px)", fontWeight: 600, letterSpacing: "-0.04em", lineHeight: 1.05 }}>{name}</span>
+              <span style={{ fontSize: "clamp(18px, 1.5vw, 22px)", fontWeight: 600, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" }}>{money(share)} <span className="mono" style={{ opacity: 0.6, marginLeft: 8 }}>At the hotel</span></span>
+              <span className="mono" style={{ color: "var(--accent-soft)" }}>{i === 0 ? "Card guarantees the room" : `${money(depositNow > 0 ? depositNow : suggested)} deposit now, in ${TOKEN.symbol}`}</span>
+            </FadeUp>
+          ))}
         </div>
-        <p style={{ fontSize: 14.5, lineHeight: 1.6, color: "var(--body)", marginTop: 22, maxWidth: 640 }}>This table is a preview: the buttons show how granting and revoking will work, and no wallet is connected yet. The real version ran on Celo&apos;s test network with three wallets, where each limit also had to cover the agent&apos;s own fees.</p>
+        <div className="trip-two" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.4fr) minmax(0, 1fr)", gap: "clamp(30px, 5vw, 76px)", marginTop: 44 }}>
+          <p style={{ fontSize: 17, lineHeight: "28px", color: "var(--body)", margin: 0, maxWidth: 620 }}>
+            This room is paid at the hotel, so nobody pays a whole share today. Your card guarantees it, so each of the others puts down a small deposit to you. The agent moves it from their own wallet on {CHAIN_NAME}, under a key they give it and can take back, and sends it back if the booking is cancelled.
+          </p>
+          <div style={{ display: "grid", gap: 14, alignContent: "start" }}>
+            <div className="bar" style={{ width: "100%" }}>
+              <div className="bar-field"><label className="mono" htmlFor="deposit">Deposit each, $</label><input id="deposit" inputMode="decimal" value={deposit} placeholder={suggested.toFixed(2)} onChange={(e) => setDeposit(e.target.value.replace(/[^0-9.]/g, "").slice(0, 6))} /></div>
+              <button type="button" onClick={openSplit} disabled={!live || n < 2 || opening.busy || !(depositNow >= 0.05)} className="pill pill-accent" style={{ opacity: !live || n < 2 || opening.busy ? 0.55 : 1 }}>{opening.busy ? "Opening…" : "Open the split"} <Arrow /></button>
+            </div>
+            <p style={{ fontSize: 14.5, lineHeight: 1.6, color: "var(--body)", margin: 0 }}>{opening.error ? <span style={{ color: "var(--accent-soft)" }}>{opening.error}</span> : !live ? "Once the agent has found a room, you can open the split and send the link to the others." : n < 2 ? "A split needs at least two travellers." : "Opening the split gives you a link for the others. Nothing moves until each traveller gives the agent a key."}</p>
+          </div>
+        </div>
       </section>
     </>
   );

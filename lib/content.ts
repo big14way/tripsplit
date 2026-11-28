@@ -8,7 +8,7 @@ export const steps = [
   { key: "search", short: "Search", title: "Find the room", body: "It searches Booking.com through Agent Vault's browser, with the free cancellation and no prepayment filters on.", meta: "469 rooms matched in Lagos on our test dates", photo: "step-search" },
   { key: "check", short: "Check", title: "Read the terms", body: "Before it fills anything in, it reads the total, the payment schedule and the cancellation date. If one is wrong, it stops.", meta: "No payment today · free cancellation", photo: "step-check" },
   { key: "book", short: "Book", title: "Book by card", body: "Agent Vault types the card into the hotel's form. The agent only ever holds a token, never the number.", meta: "Card numbers seen by the agent: none", photo: "step-book" },
-  { key: "split", short: "Split", title: "Collect each share", body: "Each traveller's share moves from their own Altana wallet on Celo, inside the daily limit they set.", meta: "Stablecoins · tagged on Celo", photo: "step-split" },
+  { key: "split", short: "Split", title: "Collect each deposit", body: "The room is paid at the hotel, so the agent collects a small deposit from each traveller's own Altana wallet on Celo, inside the limit they set, and sends it back if the booking is cancelled.", meta: "Stablecoins · tagged on Celo", photo: "step-split" },
   { key: "stop", short: "Stop", title: "Revoke any time", body: "One transaction removes the agent's key from your wallet. Everyone else's trip carries on.", meta: "Permanent · your call", photo: "step-stop" },
 ] as const;
 
