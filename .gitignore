@@ -9,3 +9,5 @@ next-env.d.ts
 *.tsbuildinfo
 .next-dev.log
 .data
+.vercel
+.env*

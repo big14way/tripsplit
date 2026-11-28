@@ -13,7 +13,7 @@
 // spending limit at the moment the number is typed, can ask the organiser to approve, asks the
 // organiser for the security code (it is never stored), and hands a bank check to the organiser.
 import { chromium, defaultIdentity, listTokens } from "@agentvault/playwright";
-import { RATE_SELECT, readTerms, sleep, snapshotAll } from "./search.mjs";
+import { RATE_SELECT, launchOptions, readTerms, sleep, snapshotAll } from "./search.mjs";
 
 const HOTEL_URL = /^https:\/\/www\.booking\.com\/hotel\/[a-z]{2}\/[a-z0-9-]+(\.[a-z-]+)?\.html$/;
 const FRAME = 'iframe[src*="paymentcomponent.booking.com"]';
@@ -38,6 +38,7 @@ const PLAIN = {
   token_not_found: "A detail the form needs is missing from your Agent Vault profile.",
   connection_closed: "The connection to Agent Vault's browser dropped. Nothing was booked.",
   session_limit: "The agent's browser is busy. Try again in a minute.",
+  egress_unavailable: "Agent Vault has no residential route free right now, so the agent did not open the hotel's site. Try again in a few minutes.",
   rate_limited: "Agent Vault is rate limiting the agent. Try again in a minute.",
 };
 const plain = (e) => PLAIN[e?.code] ?? `The booking step stopped (${e?.code || String(e?.message || e).slice(0, 120)}). Nothing was booked.`;
@@ -69,7 +70,7 @@ export async function* bookRoom(req, { live = false } = {}) {
     const fillCard = testCard || live;
 
     yield { step: "open", text: `Going back to ${hotel} through Agent Vault's browser` };
-    browser = await chromium.launch(apiKey ? { apiKey } : undefined);
+    browser = await chromium.launch(launchOptions(apiKey ? { apiKey } : {}));
     if ((await browser.verificationOnly()) !== testCard) { yield { error: "The Agent Vault key changed mode mid-run. Stopped before anything was filled." }; return; }
     const page = await browser.newPage();
     const q = new URLSearchParams({ checkin: check_in, checkout: check_out, group_adults: String(travellers), no_rooms: "1", group_children: "0", selected_currency: "USD", lang: "en-us" });

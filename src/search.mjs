@@ -5,6 +5,10 @@
 import { chromium } from "@agentvault/playwright";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Where the agent's browser reaches the web from. On your own machine the SDK routes it back through your connection.
+// A hosted server has a datacenter address, which Booking.com meets with a bot check, so there the site asks
+// Agent Vault for its own residential route instead (TRIPSPLIT_EGRESS=residential).
+export const launchOptions = (extra = {}) => (process.env.TRIPSPLIT_EGRESS === "residential" ? { residentialEgress: true, tunnel: false, ...extra } : extra);
 const asText = (s) => (typeof s === "string" ? s : JSON.stringify(s));
 
 export async function snapshotAll(page, maxPages = 6) {
@@ -55,7 +59,7 @@ export async function* findRoom(req, { maxTries = 6, requireCard = true } = {}) 
   let browser;
   try {
     yield { step: "open", text: "Opening Booking.com through Agent Vault's browser" };
-    browser = await chromium.launch();
+    browser = await chromium.launch(launchOptions());
     const list = await browser.newPage();
     await list.goto(searchUrl(req), { waitUntil: "domcontentloaded" });
     await list.waitForSelector('a[data-testid="title-link"]', { timeout: 30000 }).catch(() => {});
@@ -118,6 +122,6 @@ export async function* findRoom(req, { maxTries = 6, requireCard = true } = {}) 
     if (cheapestOverBudget) yield { result: { ...cheapestOverBudget, overBudget: true } };
     else yield { error: "None of the cheapest rooms passed the rules. Try other dates." };
   } catch (e) {
-    yield { error: e?.code === "session_limit" || e?.code === "rate_limited" ? "The agent's browser is busy. Try again in a minute." : `The search could not finish (${e?.code || e?.message || "unknown error"}).` };
+    yield { error: e?.code === "session_limit" || e?.code === "rate_limited" ? "The agent's browser is busy. Try again in a minute." : e?.code === "egress_unavailable" ? "Agent Vault has no residential route free right now, so the agent could not open Booking.com. Try again in a few minutes." : `The search could not finish (${e?.code || e?.message || "unknown error"}).` };
   } finally { await browser?.close().catch(() => {}); }
 }
