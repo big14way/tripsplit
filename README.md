@@ -1,13 +1,75 @@
 # TripSplit
 
-An agent that books a group trip and settles who owes what. It is being built for the Celo "Agents Open for Business" hackathon.
+TripSplit is an agent for whoever organises a group trip: it books the hotel on Booking.com with the organiser's card through [Agent Vault](https://agentvault.io) without ever seeing the card, and it collects each traveller's deposit in USD₮ on Celo from that traveller's own [Altana](https://altana.network) wallet, under a capped key they can take back.
 
-- The hotel is paid by card through [Agent Vault](https://agentvault.io), so the agent never sees the card number.
-- The room is paid at the hotel, so nobody pays a whole share up front. Each traveller puts down a small deposit to the organiser, whose card guarantees the room. The agent moves it in stablecoins on Celo from the traveller's own [Altana](https://altana.network) wallet, under a key the traveller gives it and can take back, and sends it back if the booking is cancelled.
+- **Live site:** https://tripsplithq.vercel.app
+- **A real trip on Celo mainnet you can open:** https://tripsplithq.vercel.app/t/7F_Lk3H9 (every row links to its transaction)
+- **Strongest evidence:** on 28 November 2026 the agent made a real hotel booking through Agent Vault, was refused by Agent Vault on a second booking over the card's limit, and moved a deposit there and back on Celo mainnet with the hackathon tag. Check the chain side yourself with `npm run verify` (below).
+- **Demo video:** not published yet. It is recorded and will be linked here with the X post.
 
-**Live site:** https://tripsplithq.vercel.app (wallet side set to Celo mainnet; the booking step there is a dry run and needs the organiser's code).
+Built for the Celo "Agents Open for Business" hackathon (Agent Vault track and Altana track) by Godswill Idolor, working alone. First commit 28 November 2026; all code was written during the hackathon window, which opened on 20 November.
 
-**Status: work in progress.** Both halves run from the same web page. On 28 November 2026 one real booking was made through it, and the wallet half ran once on Celo mainnet (below).
+## The problem
+
+When friends travel together, one person books the hotel on their own card and then chases everyone else for their share. Handing that job to an agent today means giving it the card number and letting it hold the group's money.
+
+## What is different
+
+A travel agent that books for you normally holds your card number, and one that settles a group normally holds the group's money. TripSplit holds neither.
+
+- The card is typed into the hotel's form by Agent Vault. The agent holds a token, and Agent Vault's spending limit can refuse it: a week-long stay over the US$75 limit was refused for real and the card was paused.
+- The money stays in each traveller's own wallet until it moves. The agent's key on a wallet can only call `transfer` on one stablecoin, up to a daily cap, until it expires. When a traveller takes the key back, the agent tries it once more and the refusal is shown on the page.
+- The room is paid at the hotel, so the agent collects a small deposit and not the whole share, and sends it back if the booking is cancelled.
+
+## Try it
+
+No keys, wallet or account are needed for any of these.
+
+1. Open https://tripsplithq.vercel.app/t/7F_Lk3H9. **You should see** a trip to Lagos with two wallets, "Paid · tagged" and "Sent back · tagged" links to Celoscan on the traveller's row, a "Key taken back" link, and the line saying the agent tried the old key and was refused.
+2. Check the chain claims from your own machine (Node 20 or newer):
+
+   ```bash
+   git clone https://github.com/big14way/tripsplit && cd tripsplit
+   npm install
+   npm run verify
+   ```
+
+   **You should see** 13 lines starting `PASS` and then `Every check passed.` The script reads a public Celo RPC: the five transactions succeeded, the ERC-8004 registry minted agent #10172 to the organiser's wallet, Celo's `@celo/attribution-tags` reads the tag `celo_4547734d6ff4` on both transfers and credits the paying wallet, the x402 payment was sent by Celo's facilitator to buy, and the traveller's wallet no longer holds the agent's key.
+3. Open https://tripsplithq.vercel.app/trip. **You should see** the agent read the request, then search Booking.com live through Agent Vault's browser (one to four minutes) and show a room with free cancellation and nothing to pay today. The search only reads. Booking from the live site is a dry run and asks for the organiser's code, so a visitor cannot use the organiser's card.
+
+Running the whole app yourself needs your own Agent Vault key and Anthropic key; see "The web page" and "Run the tests yourself".
+
+## How this meets the brief
+
+| Requirement, in the organisers' words | Where it is met |
+|---|---|
+| Celo mainnet only | "What ran on Celo mainnet": five transactions, checked by `npm run verify` |
+| Every entry registers its agent on ERC-8004 | Agent #10172, minted to the organiser's wallet in [`0xed37e0c2…b7f8`](https://celoscan.io/tx/0xed37e0c22c893b5f6a52ace61af44837ee2d7f7d1b97aa9ffb6cc18f6eb3b7f8) |
+| Public GitHub repo | This repository |
+| An attribution tag in every transaction you want counted | `celo_4547734d6ff4` on the collect and the refund, read back with Celo's library (`lib/agent.ts`, `scripts/verify-mainnet.mjs`). The x402 settlement and the key grants carry no tag; see "Honest notes" |
+| Code is written during the hackathon, from 20 Nov | First commit 28 November 2026 |
+| Agent Vault: the agent checks out on at least one regular website through Agent Vault | **Booking.com**: a real booking on 28 November 2026 (`src/book.mjs`); row "A real booking from the web page" below |
+| Agent Vault: at least one x402 payment through Celo's native facilitator | [`0x12c9b94f…cca0`](https://celoscan.io/tx/0x12c9b94f383f9d389428fb4d7addf44d94eb0401497e400708754ddc0e7acca0): US$0.023 to buy for a flight search, sent by Celo's facilitator (`lib/agent.ts`, `buyFlights`) |
+| Agent Vault: a spending limit in Agent Vault, and the demo shows what happens when the agent hits it | Limit of US$75 a booking; a US$199.50 stay was refused and the card paused; row "Spending limit, for real" below. In the demo video |
+| Agent Vault: the agent never sees the card number or password | The agent fills Agent Vault tokens (`av_card_…`); Agent Vault substitutes the real values in its own browser (`src/book.mjs`). In the demo video |
+| Agent Vault: public X post with a demo clip and the repo link, tagging @selfxyz and @Celo | Not posted yet |
+| Altana: agent acts from an Altana wallet on Celo mainnet | Collect and refund, each sent from a wallet under the agent's session key |
+| Altana: a session key with a spend cap, contract allowlist, or expiry | `transfer` on USD₮ only, a daily cap (2.50 on the organiser's wallet, 1.25 on the traveller's), expiry 5 December 2026 (`lib/agent.ts`, `lib/wallet-client.ts`) |
+| Altana: the demo shows a revoke transaction and the agent being stopped | [`0x3ef9619f…0dce`](https://celoscan.io/tx/0x3ef9619f6457799182aa4c42d2e9468e14cf0309cfe64e5788ec7d5eb2240dce); two seconds later the agent's attempt was refused, and the trip page shows it and can repeat it |
+| A named user and a real job done | The organiser is the builder, Godswill Idolor, booking a real stay for three in Lagos, 12 to 14 December. The second wallet was his own, on his phone, and he funded it, so it is **not** an independent user |
+
+## What each sponsor's technology does here
+
+- **Agent Vault** runs the browser that searches and books, holds the card and the guest details, types them into Booking.com, and enforces the spending limit. Without it the agent would need the card number.
+- **Altana** gives each person a passkey wallet and enforces the agent's key on-chain: which function, which token, how much a day, until when. Without it the agent would need custody of the money or a blanket approval.
+- **Celo** is where the deposits settle in USD₮, where the agent's ERC-8004 identity lives, and whose x402 facilitator settles the agent's payment to **buy** for the flight search.
+
+## Not done
+
+- No independent user yet: both mainnet wallets belong to the builder.
+- The public X post and the published demo video.
+- The hackathon playground's own tag check does not yet recognise the two tagged transfers (see the last paragraph of the next section).
+- On the live site the booking step is a dry run; the one real booking was made from the builder's machine.
 
 ## What ran on Celo mainnet (28 November 2026)
 
@@ -18,7 +80,7 @@ One trip, on the live site: the organiser's wallet and one traveller's wallet, e
 | The organiser's wallet gives the agent a key (USD₮ transfers only, 2.50 a day, expires 5 December) and registers the agent in the ERC-8004 registry | [`0xed37e0c2…b7f8`](https://celoscan.io/tx/0xed37e0c22c893b5f6a52ace61af44837ee2d7f7d1b97aa9ffb6cc18f6eb3b7f8) | Agent **#10172** minted to the organiser's wallet [`0x598E5A19…8D87`](https://celoscan.io/address/0x598E5A193926Ed6d18Dc0173b1f78Bd223348D87) |
 | The agent collects the traveller's 0.50 USD₮ deposit, from the traveller's wallet under the traveller's key | [`0x0544c12d…f884`](https://celoscan.io/tx/0x0544c12d67f8389e19d3f037e858ee40d8475f5c7c298f9670a576575431f884) | `verifyTx`: codes `altana`, `celo_4547734d6ff4`; sender is the traveller's wallet |
 | The agent sends the deposit back, from the organiser's wallet under the organiser's key | [`0xfd68f249…1f62`](https://celoscan.io/tx/0xfd68f2490936a1e26e237e779698d37996e1fa10b1c372b3d73409feaced1f62) | `verifyTx`: codes `altana`, `celo_4547734d6ff4`; sender is the organiser's wallet |
-| The agent buys one flight search from [buy](https://usebuy.ai) over x402 for US$0.023, from the organiser's wallet under the same key | [`0x12c9b94f…cca0`](https://celoscan.io/tx/0x12c9b94f383f9d389428fb4d7addf44d94eb0401497e400708754ddc0e7acca0) | Sent by Celo's x402 facilitator (`0x0d74…fb48`); 0.023 USD₮ from the wallet to buy. No attribution tag: facilitator settlements carry none |
+| The agent buys one flight search from [buy](https://www.usebuy.ai) over x402 for US$0.023, from the organiser's wallet under the same key | [`0x12c9b94f…cca0`](https://celoscan.io/tx/0x12c9b94f383f9d389428fb4d7addf44d94eb0401497e400708754ddc0e7acca0) | Sent by Celo's x402 facilitator (`0x0d74…fb48`); 0.023 USD₮ from the wallet to buy. No attribution tag: facilitator settlements carry none |
 | The traveller takes the key back | [`0x3ef9619f…0dce`](https://celoscan.io/tx/0x3ef9619f6457799182aa4c42d2e9468e14cf0309cfe64e5788ec7d5eb2240dce) | The wallet no longer holds the key. Two seconds later the agent tried to move one cent with it and the relay refused ("Key hash … is unknown"); the trip page keeps that answer |
 
 Read this with three cautions. The traveller's wallet was funded by the organiser, so it is not an independent user. The relay fees were paid by the wallets themselves in USD₮ (about half a cent a transfer). And at the time of writing, the hackathon playground's own tag check does not yet recognise transactions that Altana's relay submits, although Celo's `@celo/attribution-tags` 0.7.0 reads both transfers as tagged and sent by these wallets; this has been reported to the organisers.
@@ -55,7 +117,7 @@ A Next.js app at the repo root: a landing page, a trip page for the organiser (`
 5. Each traveller funds their wallet and gives the agent a key. The key can only call `transfer` on one stablecoin, up to a daily cap (the deposit plus room for the relay fee), and it expires. The browser needs only the agent's public key; the agent's secret stays on the server. The server then reads the wallet on-chain instead of trusting the browser.
 6. You collect. The agent moves each deposit to your wallet. If the booking is cancelled, it sends each one back from your wallet under your own key. Anyone can take their key back at any time. Every transfer is read back with `@celo/attribution-tags` and shown with its tag.
 7. Whatever is left in a wallet stays its owner's. The "Leftovers" row sends the stablecoin and the CELO to any address they type, signed with their passkey. The page shows the amounts first and sends on a second press.
-8. The organiser can have the agent check flights to the trip's city. It buys one search from [buy](https://usebuy.ai), Celo's service marketplace, and pays for that request over x402 from the organiser's wallet, under the same key, through Celo's x402 facilitator. The page shows the seller's price first (US$0.023 today) and pays on a second press. Before the first payment the wallet's owner allows the key to pay for data, with one passkey confirmation.
+8. The organiser can have the agent check flights to the trip's city. It buys one search from [buy](https://www.usebuy.ai), Celo's service marketplace, and pays for that request over x402 from the organiser's wallet, under the same key, through Celo's x402 facilitator. The page shows the seller's price first (US$0.023 today) and pays on a second press. Before the first payment the wallet's owner allows the key to pay for data, with one passkey confirmation.
 
 With an Agent Vault key set to "Fill a test card instead of my card", step 3 is a dry run: it stops before "Complete booking" and nothing can be charged. A real booking needs a second key that can use the real card (`SELF_AGENT_PAY_LIVE_API_KEY`) **and** `TRIPSPLIT_LIVE_BOOKING=yes`. On a deployed site the booking step also asks for `TRIPSPLIT_ORGANISER_CODE`, so visitors cannot use the organiser's card. `TRIPSPLIT_STOP_ABOVE` is an optional second lock of the agent's own: above that many dollars it never clicks "Complete booking", even if Agent Vault typed the card.
 

@@ -1,17 +1,17 @@
 {
   "name": "tripsplit",
   "version": "1.0.0",
-  "description": "",
+  "description": "An agent that books a group trip by card through Agent Vault and settles deposits in stablecoins on Celo from Altana wallets",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "verify": "node scripts/verify-mainnet.mjs"
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "module",
   "private": "true",
   "dependencies": {
