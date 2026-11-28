@@ -5,7 +5,7 @@ import { line, ndjson, streamEvents, vaultLock } from "@/lib/vault-lock";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 240;
+export const maxDuration = 900; // a live booking can wait on the organiser: security code (3 min), bank check (10 min)
 
 // Booking uses the organiser's saved details and card, so it is not open to visitors:
 // on a deployed site it needs the organiser's code. Real bookings also need a switch that is off by default.
@@ -22,7 +22,8 @@ function codeOk(given: unknown) {
 export async function GET() {
   try {
     const s = await vaultStatus();
-    const mode = s.testCard ? "dry-run" : liveSwitch() ? "live" : "dry-run-no-card";
+    // Live needs both: the switch, and a key that can use the real card.
+    const mode = liveSwitch() && s.realCard ? "live" : s.testCard ? "dry-run" : "dry-run-no-card";
     return NextResponse.json({ mode, card: s.card, missingDetails: s.missingDetails, needsCode: deployed });
   } catch { return NextResponse.json({ mode: "unavailable", card: null, missingDetails: [], needsCode: deployed }, { status: 503 }); }
 }
