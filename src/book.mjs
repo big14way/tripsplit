@@ -147,6 +147,10 @@ export async function* bookRoom(req, { live = false } = {}) {
     const summary = { hotel: terms.hotel, room: terms.room, total: terms.total, totalText: terms.totalText, cancellation: terms.cancellation, schedule: terms.schedule, testCard, cardAsked: !!frames.count };
     if (!live) { yield { result: { status: "dry-run", ...summary, at: new Date().toISOString() } }; return; }
 
+    // The agent's own ceiling, as a second lock behind Agent Vault's limit: if the card was typed for a total above it, do not submit.
+    const ceiling = Number(process.env.TRIPSPLIT_STOP_ABOVE);
+    if (ceiling > 0 && terms.total > ceiling) { yield { error: `Agent Vault typed the card although ${terms.totalText} is over the US$${ceiling} ceiling set for this agent. The agent stopped without submitting. Nothing was booked.`, code: "ceiling" }; return; }
+
     // Live: submit once, never twice.
     yield { step: "submit", text: "Clicking “Complete booking” once" };
     await page.click('button:has-text("Complete booking") >> visible=true');
