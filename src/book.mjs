@@ -18,7 +18,8 @@ import { RATE_SELECT, readTerms, sleep, snapshotAll } from "./search.mjs";
 const HOTEL_URL = /^https:\/\/www\.booking\.com\/hotel\/[a-z]{2}\/[a-z0-9-]+(\.[a-z-]+)?\.html$/;
 const FRAME = 'iframe[src*="paymentcomponent.booking.com"]';
 const TOTAL_AT = "aside"; // the price summary column, on the details step and the final step
-const DONE = 'text=/booking.{0,60}(is|has been) confirmed|confirmation number|your booking is confirmed/i';
+// After a fill, Agent Vault refuses any selector that tests digits, so these markers use words only.
+const DONE = 'text=/is confirmed|confirmation number|booking confirmed/i';
 const same = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
 const PLAIN = {
@@ -122,10 +123,13 @@ export async function* bookRoom(req, { live = false } = {}) {
       const f = page.frameLocator(FRAME);
       await f.locator('input[autocomplete="cc-number"]').waitFor({ state: "visible", timeout: 25000 });
       if (live) {
-        // The final step is a new page: point Agent Vault at the total again, and make sure it still shows the approved figure.
-        const shown = await page.locator(`${TOTAL_AT}:has-text("${terms.totalText}")`).counts().catch(() => ({ count: 0 }));
-        if (!shown.count) { yield { error: `The final step no longer shows ${terms.totalText}. The agent stopped before typing the card.` }; return; }
-        await page.hint("order.total", { selector: TOTAL_AT });
+        // The final step is a new page: point Agent Vault at its price summary again. The agent can no longer read
+        // figures here (digit-testing selectors are refused after a fill), so Agent Vault reads the total itself
+        // and checks it against the card's limit when it types the number.
+        const shown = await page.locator(TOTAL_AT).counts().catch(() => ({ count: 0 }));
+        if (!shown.count) { yield { error: "The final step shows no price summary for Agent Vault to check. The agent stopped before typing the card." }; return; }
+        const kept = await page.hint("order.total", { selector: TOTAL_AT }).catch(() => null);
+        if (!kept?.accepted) { yield { error: "Agent Vault did not accept where the total is on the final step. The agent stopped before typing the card." }; return; }
       }
       const exp = String(card.expiryMonth).padStart(2, "0") + "/" + String(card.expiryYear).slice(-2);
       const csc = await f.locator('input[autocomplete="cc-csc"]').counts().catch(() => ({ visible: 0 }));
