@@ -32,7 +32,12 @@ export default function TripRoom({ id }: { id: string }) {
   const [outDone, setOutDone] = useState<{ hash: string | null; token: number; celo: number; to: string } | null>(null);
 
   useEffect(() => {
-    try { setMe(JSON.parse(localStorage.getItem(`tripsplit:me:${id}`) ?? "null")); setOrgToken(localStorage.getItem(`tripsplit:org:${id}`)); } catch { /* private mode */ }
+    try {
+      // An organiser's link carries their token after the #, which browsers never send to a server. Keep it on this device and clean the address bar.
+      const given = /^#org=([A-Za-z0-9_-]{16,64})$/.exec(window.location.hash)?.[1];
+      if (given) { localStorage.setItem(`tripsplit:org:${id}`, given); history.replaceState(null, "", window.location.pathname); }
+      setMe(JSON.parse(localStorage.getItem(`tripsplit:me:${id}`) ?? "null")); setOrgToken(localStorage.getItem(`tripsplit:org:${id}`));
+    } catch { /* private mode */ }
     setWallet(loadWallet()); setCanPasskey(passkeysWork());
   }, [id]);
   const load = useCallback(async () => {
