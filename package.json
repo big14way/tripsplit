@@ -12,6 +12,8 @@
   "type": "module",
   "private": "true",
   "dependencies": {
-    "@agentvault/playwright": "https://app.agentvault.io/sdk/agentvault-playwright.tgz"
+    "@agentvault/playwright": "https://app.agentvault.io/sdk/agentvault-playwright.tgz",
+    "@anthropic-ai/sdk": "^1.14.0",
+    "zod": "^4.6.7"
   }
 }
