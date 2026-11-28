@@ -15,7 +15,7 @@ export const steps = [
 export const trips = [
   { slug: "accra", title: "Two nights in Accra", place: "Accra", country: "Ghana", photo: "city-accra", where: "Accra", when: "19 Dec, 2 nights", people: "2 people", nights: "2 nights", budget: "$60 each", from: "19 Dec" },
   { slug: "lagos-budget", title: "Lagos on a budget", place: "Lagos", country: "Nigeria", photo: "city-lagos-sunset", where: "Lagos", when: "9 Jan, 1 night", people: "2 people", nights: "1 night", budget: "$15 each", from: "9 Jan" },
-  { slug: "lagos-weekend", title: "A weekend in Lagos", place: "Lagos", country: "Nigeria", photo: "city-lagos-night", where: "Lagos", when: "12 Dec, 2 nights", people: "3 people", nights: "2 nights", budget: "$40 each", from: "12 Dec" },
+  { slug: "lagos-weekend", title: "A weekend in Lagos", place: "Lagos", country: "Nigeria", photo: "city-lagos-bridge", where: "Lagos", when: "12 Dec, 2 nights", people: "3 people", nights: "2 nights", budget: "$40 each", from: "12 Dec" },
   { slug: "nairobi", title: "A work week in Nairobi", place: "Nairobi", country: "Kenya", photo: "city-nairobi", where: "Nairobi", when: "5 Jan, 4 nights", people: "4 people", nights: "4 nights", budget: "$120 each", from: "5 Jan" },
   { slug: "cape-town", title: "A long weekend in Cape Town", place: "Cape Town", country: "South Africa", photo: "city-cape-town", where: "Cape Town", when: "16 Jan, 3 nights", people: "3 people", nights: "3 nights", budget: "$150 each", from: "16 Jan" },
 ] as const;

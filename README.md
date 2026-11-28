@@ -18,6 +18,18 @@ An agent that books a group trip and settles who owes what. It is being built fo
 
 Nothing has run on Celo mainnet yet.
 
+## The web page
+
+A Next.js app at the repo root: a landing page and a trip page. Type a request and Claude Haiku turns it into a city, dates and a head count. The room, the shares and the grant/revoke table on the trip page are a preview built from the dry run above; live search and wallet connection are not wired in yet.
+
+```bash
+npm install
+cp .env.example .env     # add ANTHROPIC_API_KEY
+npm run dev              # http://localhost:3000
+```
+
+The layout follows the free Framer template "Tour Operator" by SoloFoundry, rebuilt from scratch with our own words and assets. Photos are from Unsplash and credited in [`public/photos/CREDITS.md`](public/photos/CREDITS.md).
+
 ## Run the tests yourself
 
 Requires Node 20 or newer.
