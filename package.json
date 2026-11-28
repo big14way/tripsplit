@@ -1,0 +1,17 @@
+{
+  "name": "tripsplit",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "private": "true",
+  "dependencies": {
+    "@agentvault/playwright": "https://app.agentvault.io/sdk/agentvault-playwright.tgz"
+  }
+}
