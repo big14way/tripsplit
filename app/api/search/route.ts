@@ -3,7 +3,7 @@ import { line, ndjson, streamEvents, vaultLock } from "@/lib/vault-lock";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 180;
+export const maxDuration = 300; // through the residential route a search can take three to four minutes
 
 type Req = { city: string; country: string | null; check_in: string; check_out: string; travellers: number; budget_per_person_usd: number | null };
 const cache = new Map<string, { at: number; room: unknown }>();
