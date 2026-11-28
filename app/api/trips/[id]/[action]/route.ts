@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { capFor, collect, expiryFor, keyOnChain, newAgentKey, refund, why } from "@/lib/agent";
+import { CannotPay, buyFlights, canPayForData, capFor, collect, expiryFor, flightPrice, keyOnChain, newAgentKey, refund, why } from "@/lib/agent";
 import { publicTrip, rid, same, withTrip, type Member, type Trip } from "@/lib/trips";
 
 export const runtime = "nodejs";
@@ -64,7 +64,29 @@ const actions: Record<string, (trip: Trip, b: Record<string, unknown>) => Promis
       catch (e) { m.note = why(e); if (process.env.TRIPS_DEBUG) console.error("refund", m.id, String((e as Error)?.message).slice(0, 400)); }
     }
   },
+  // What one flight search costs, and whether the organiser's wallet lets the agent's key pay for it. Nothing is paid.
+  async "flights-price"(trip, b) {
+    organiserOnly(trip, b); const { origin, destination } = route(b);
+    const organiser = trip.members.find((m) => m.role === "organiser");
+    if (!organiser || organiser.key !== "granted") throw new Refuse(409, "Give the agent a key to your own wallet first. It pays for the search from there.");
+    const [quote, allowed] = await Promise.all([flightPrice(origin, destination, trip.check_in).catch((e) => { throw new Refuse(502, e instanceof CannotPay ? e.message : "The flight search service could not be reached."); }), canPayForData(organiser)]);
+    return { flightQuote: { ...quote, origin, destination, date: trip.check_in, allowed, payer: organiser.wallet } };
+  },
+  // The agent pays the seller over x402, from the organiser's wallet under its key, and keeps what the search found.
+  async flights(trip, b) {
+    organiserOnly(trip, b); const { origin, destination } = route(b); const max = Number(b.maxPrice);
+    const organiser = trip.members.find((m) => m.role === "organiser");
+    if (!organiser || organiser.key !== "granted") throw new Refuse(409, "Give the agent a key to your own wallet first. It pays for the search from there.");
+    if (!(max > 0) || max > 0.5) throw new Refuse(400, "See the price first.");
+    try { trip.flights = await buyFlights(organiser, origin, destination, trip.check_in, max); }
+    catch (e) { if (process.env.TRIPS_DEBUG) console.error("flights", String((e as Error)?.message).slice(0, 600)); throw new Refuse(e instanceof CannotPay ? 409 : 502, e instanceof CannotPay ? e.message : "The payment could not be made. Check the wallet before trying again."); }
+  },
 };
+function route(b: Record<string, unknown>) {
+  const origin = String(b.origin ?? "").trim().toUpperCase(), destination = String(b.destination ?? "").trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(origin) || !/^[A-Z]{3}$/.test(destination) || origin === destination) throw new Refuse(400, "Give two different three-letter airport codes, like ABV and LOS.");
+  return { origin, destination };
+}
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string; action: string }> }) {
   const { id, action } = await ctx.params; const run = actions[action];

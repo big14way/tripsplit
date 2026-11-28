@@ -14,12 +14,19 @@ export type Member = {
   cap: string; expiry: number; key: "none" | "granted" | "revoked"; money: "none" | "paid" | "refunded";
   identity?: { agentId: string; hash?: string } | null; txs: Tx[]; note?: string | null;
 };
+/** One flight search the agent bought over x402, paid from the organiser's wallet under the agent's key. */
+export type Flights = {
+  origin: string; destination: string; date: string; at: string;
+  price: number; token: string; payer: string; seller: string; tx: string | null; codes: string[] | null;
+  found: number; cheapest: { price: string | null; airline: string | null; departs: string | null; stops: number | null } | null;
+};
 export type Trip = {
   id: string; organiserToken: string; createdAt: string;
   city: string; check_in: string; check_out: string; travellers: number;
   room: { hotel: string; room: string | null; total: number; totalText: string; cancellation: string | null };
   deposit: number; booking: { status: "none" | "dry-run" | "booked" | "cancelled"; at: string | null };
   members: Member[];
+  flights?: Flights | null;
 };
 
 
@@ -99,7 +106,7 @@ export async function withTrip<T>(id: string, fn: (trip: Trip) => Promise<T> | T
 }
 /** What a visitor may see: no tokens, no agent keys. */
 export function publicTrip(t: Trip) {
-  return { id: t.id, createdAt: t.createdAt, city: t.city, check_in: t.check_in, check_out: t.check_out, travellers: t.travellers, room: t.room, deposit: t.deposit, booking: t.booking,
+  return { id: t.id, createdAt: t.createdAt, city: t.city, check_in: t.check_in, check_out: t.check_out, travellers: t.travellers, room: t.room, deposit: t.deposit, booking: t.booking, flights: t.flights ?? null,
     members: t.members.map((m) => ({ id: m.id, name: m.name, role: m.role, wallet: m.wallet, agentPublicKey: m.agentPublicKey, agentAddress: m.agentAddress, cap: m.cap, expiry: m.expiry, key: m.key, money: m.money, identity: m.identity ?? null, txs: m.txs, note: m.note ?? null })) };
 }
 export type PublicTrip = ReturnType<typeof publicTrip>;

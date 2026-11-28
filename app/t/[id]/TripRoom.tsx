@@ -4,9 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Arrow, EASE, Eyebrow, FadeUp, Lines, Photo } from "@/components/ui";
 import { CHAIN_NAME, FEE_ROOM, MAINNET, TAG, TOKEN, addressUrl, fromUnits, txUrl } from "@/lib/chain";
 import type { PublicTrip } from "@/lib/trips";
-import { explain, findWallet, giveKey, loadWallet, makeWallet, passkeysWork, planSendOut, quoteKey, readBalances, registerAgent, sendOut, takeKeyBack, type Leftovers, type MyWallet } from "@/lib/wallet-client";
+import { allowDataPayments, explain, findWallet, giveKey, loadWallet, makeWallet, passkeysWork, planSendOut, quoteKey, readBalances, registerAgent, sendOut, takeKeyBack, type Leftovers, type MyWallet } from "@/lib/wallet-client";
 
 type Member = PublicTrip["members"][number];
+type FlightQuote = { price: number; seller: string; origin: string; destination: string; date: string; allowed: boolean; payer: string };
+const usd3 = (n: number) => `US$${n.toFixed(3)}`;
+// Main airport for the cities the examples use. The organiser can type any other code.
+const AIRPORTS: Record<string, string> = { lagos: "LOS", abuja: "ABV", accra: "ACC", nairobi: "NBO", kigali: "KGL", "cape town": "CPT", johannesburg: "JNB", "port harcourt": "PHC", dakar: "DSS", cairo: "CAI", "addis ababa": "ADD", kano: "KAN", enugu: "ENU", zanzibar: "ZNZ", marrakech: "RAK" };
 const money = (n: number) => `$${n.toFixed(2)}`;
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const day = (iso: string | number) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(typeof iso === "number" ? iso * 1000 : iso.length === 10 ? iso + "T00:00:00Z" : iso));
@@ -30,6 +34,9 @@ export default function TripRoom({ id }: { id: string }) {
   const [outTo, setOutTo] = useState("");
   const [outPlan, setOutPlan] = useState<Leftovers | null>(null);
   const [outDone, setOutDone] = useState<{ hash: string | null; token: number; celo: number; to: string } | null>(null);
+  const [fly, setFly] = useState({ from: "", to: "" });
+  const [flyQuote, setFlyQuote] = useState<FlightQuote | null>(null);
+  const [last, setLast] = useState("");
 
   useEffect(() => {
     try {
@@ -64,7 +71,7 @@ export default function TripRoom({ id }: { id: string }) {
   }, [wallet, mine, balKey]);
 
   const act = async (label: string, fn: () => Promise<void>) => {
-    setBusy(label); setError(null); setLog([]);
+    setBusy(label); setLast(label); setError(null); setLog([]);
     try { await fn(); } catch (e) { setError(explain(e)); } finally { setBusy(null); }
   };
   const step = (s: string) => setLog((l) => (l.at(-1) === s ? l : [...l, s]));
@@ -113,6 +120,24 @@ export default function TripRoom({ id }: { id: string }) {
     const r = await sendOut(wallet, to, step);
     setOutPlan(null); setOutDone({ hash: r.hash, token: r.token, celo: r.celo, to });
     readBalances(wallet.address).then(setBal).catch(() => {});
+  });
+  // Buying one flight search over x402: see the price first, then pay on a second press.
+  const flyTo = fly.to || AIRPORTS[trip?.city.toLowerCase() ?? ""] || "";
+  const flyPrice = () => act("fly-price", async () => {
+    setFlyQuote(((await post(`/api/trips/${id}/flights-price`, { organiserToken: orgToken, origin: fly.from, destination: flyTo })) as unknown as { flightQuote: FlightQuote }).flightQuote);
+  });
+  const flyAllow = () => act("fly-allow", async () => {
+    if (!wallet || !organiser) return;
+    step("Your device will ask you to confirm");
+    await allowDataPayments(wallet, organiser);
+    step("Checking the wallet on-chain");
+    setFlyQuote(((await post(`/api/trips/${id}/flights-price`, { organiserToken: orgToken, origin: fly.from, destination: flyTo })) as unknown as { flightQuote: FlightQuote }).flightQuote);
+  });
+  const flyPay = () => act("fly-pay", async () => {
+    if (!flyQuote) return;
+    step(`The agent is paying ${usd3(flyQuote.price)} over x402 and running the search`);
+    setTrip((await post(`/api/trips/${id}/flights`, { organiserToken: orgToken, origin: flyQuote.origin, destination: flyQuote.destination, maxPrice: flyQuote.price })).trip);
+    setFlyQuote(null);
   });
   const setBooking = (status: string) => act("booking", async () => { setTrip((await post(`/api/trips/${id}/booking`, { organiserToken: orgToken, status })).trip); });
 
@@ -283,6 +308,38 @@ export default function TripRoom({ id }: { id: string }) {
                 <button type="button" disabled={!!busy || !refundable || organiser?.key !== "granted"} onClick={() => organise("refund")} className="pill pill-ghost pill-sm" style={{ opacity: busy || !refundable || organiser?.key !== "granted" ? 0.5 : 1 }}>{busy === "refund" ? "Sending back…" : "Send deposits back"} <Arrow size={12} /></button>
               </div>
               {refundable > 0 && organiser?.key !== "granted" && <div style={{ marginTop: 10, fontSize: 14.5, color: "var(--body)" }}>To send deposits back, give the agent a key to your own wallet above.</div>}
+            </Row>
+            <Row n="04" title="Flights" done={!!trip.flights}>
+              The agent can check flights to {trip.city} for {day(trip.check_in)}. It buys the search from buy, Celo&apos;s service marketplace, and pays for that one request over x402 from your wallet, under its key.
+              {trip.flights && (
+                <div style={{ marginTop: 12, padding: "14px 16px", border: "1px solid var(--line)", borderRadius: 14 }}>
+                  <div>{trip.flights.origin} to {trip.flights.destination}, {day(trip.flights.date)}: {trip.flights.cheapest ? <>cheapest of {trip.flights.found} is {trip.flights.cheapest.price}{trip.flights.cheapest.airline ? ` with ${trip.flights.cheapest.airline}` : ""}{trip.flights.cheapest.stops === 0 ? ", direct" : trip.flights.cheapest.stops ? `, ${trip.flights.cheapest.stops} ${trip.flights.cheapest.stops === 1 ? "stop" : "stops"}` : ""}.</> : "the search came back with no priced flights."}</div>
+                  <div className="mono" style={{ marginTop: 8, fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase", color: "rgba(248,244,235,0.62)" }}>
+                    Paid {usd3(trip.flights.price)} in {trip.flights.token} over x402 · {trip.flights.tx ? <a href={txUrl(trip.flights.tx)} target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>{short(trip.flights.tx)}</a> : "no receipt returned"} · {trip.flights.codes?.includes(TAG) ? "tagged" : "settled by Celo's facilitator, which adds no tag"}
+                  </div>
+                </div>
+              )}
+              {organiser?.key !== "granted" ? <div style={{ marginTop: 10, fontSize: 14.5, color: "var(--body)" }}>Give the agent a key to your own wallet above first. It pays from there.</div> : (
+                <>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 12, alignItems: "center" }}>
+                    <input value={fly.from} onChange={(e) => { setFly({ ...fly, from: e.target.value.replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase() }); setFlyQuote(null); }} placeholder="From, e.g. ABV" aria-label="Airport code you fly from" className="mono" style={{ width: 150, height: 40, borderRadius: 999, border: "1px solid var(--line)", background: "transparent", color: "var(--ink)", padding: "0 16px", fontSize: 13 }} />
+                    <input value={flyTo} onChange={(e) => { setFly({ ...fly, to: e.target.value.replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase() }); setFlyQuote(null); }} placeholder="To, e.g. LOS" aria-label="Airport code you fly to" className="mono" style={{ width: 150, height: 40, borderRadius: 999, border: "1px solid var(--line)", background: "transparent", color: "var(--ink)", padding: "0 16px", fontSize: 13 }} />
+                    {!flyQuote && <button type="button" disabled={!!busy || fly.from.length !== 3 || flyTo.length !== 3} onClick={flyPrice} className="pill pill-ghost pill-sm" style={{ opacity: busy || fly.from.length !== 3 || flyTo.length !== 3 ? 0.5 : 1 }}>{busy === "fly-price" ? "Asking…" : "See the price"} <Arrow size={12} /></button>}
+                  </div>
+                  {last.startsWith("fly") && (busy || error) && <div role={error ? "alert" : "status"} style={{ marginTop: 10, fontSize: 14.5, color: error ? "var(--accent-soft)" : "var(--body)" }}>{error ?? log.at(-1) ?? "Working…"}</div>}
+                  {flyQuote && (
+                    <div style={{ marginTop: 12 }}>
+                      <div>One search, {flyQuote.origin} to {flyQuote.destination} on {day(flyQuote.date)}, costs {usd3(flyQuote.price)} in {TOKEN.symbol}. It goes from your wallet {short(flyQuote.payer)} to buy at {short(flyQuote.seller)}, and Celo&apos;s x402 facilitator settles it. Nothing is paid until you press the button.</div>
+                      {!flyQuote.allowed && <div style={{ marginTop: 8, color: "var(--body)", fontSize: 14.5 }}>Your wallet has not yet allowed the agent&apos;s key to pay for data. One passkey confirmation sets that, for this key and {TOKEN.symbol} only. It does not raise the key&apos;s daily cap.{!ownWallet || mine?.role !== "organiser" ? " Open this page on the device that holds your wallet's passkey to do it." : ""}</div>}
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 12 }}>
+                        {!flyQuote.allowed && <button type="button" disabled={!!busy || !ownWallet || mine?.role !== "organiser"} onClick={flyAllow} className="pill pill-accent pill-sm" style={{ opacity: busy || !ownWallet || mine?.role !== "organiser" ? 0.5 : 1 }}>{busy === "fly-allow" ? "Working…" : "Let the key pay for data"} <Arrow size={12} /></button>}
+                        {flyQuote.allowed && <button type="button" disabled={!!busy} onClick={flyPay} className="pill pill-accent pill-sm" style={{ opacity: busy ? 0.5 : 1 }}>{busy === "fly-pay" ? "Paying…" : `Pay ${usd3(flyQuote.price)} and search`} <Arrow size={12} /></button>}
+                        <button type="button" disabled={!!busy} onClick={() => setFlyQuote(null)} className="pill pill-ghost pill-sm" style={{ opacity: busy ? 0.5 : 1 }}>Cancel</button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
             </Row>
           </div>
         </section>

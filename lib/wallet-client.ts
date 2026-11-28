@@ -1,7 +1,7 @@
 "use client";
 // The traveller's side of the wallet, in their own browser. The wallet's only owner is a passkey on
 // their device. The agent's secret key is never here: a grant needs only the agent's public key.
-import { NATIVE_TOKEN, createClient, signerFromPasskey, type Client, type PasskeyCredential, type PasskeySigner, type Signer } from "@altananetwork/sdk";
+import { NATIVE_TOKEN, buildSetCheckerApprovalCall, createClient, keyHashForSessionOrKey, signerFromPasskey, type Client, type PasskeyCredential, type PasskeySigner, type Signer } from "@altananetwork/sdk";
 import { encodeFunctionData, erc20Abi } from "viem";
 import { DECIMALS, NETWORK, TAG, TOKEN } from "./chain";
 
@@ -68,6 +68,17 @@ export async function takeKeyBack(w: MyWallet, t: Terms) {
 export async function registerAgent(w: MyWallet, endpoint: string) {
   return client().registerAgentIdentity({ wallet: { address: w.address }, signer: w.signer, feeToken: TOKEN.address,
     identity: { name: "TripSplit", description: "Books a group's room by card through Agent Vault and settles each traveller's deposit in stablecoins on Celo, under a key the traveller can take back.", endpoint } });
+}
+/**
+ * Lets the agent's key sign payments for data (x402) in this wallet's stablecoin. A wallet accepts a limited key's
+ * payment signature only from a contract its owner approved for that key, so this names the token contract, for
+ * this one key. It does not widen what the key may call or how much it may spend, and it ends when the key does.
+ */
+export async function allowDataPayments(w: MyWallet, t: Terms) {
+  const call = buildSetCheckerApprovalCall({ wallet: w.address, keyHash: keyHashForSessionOrKey(t.agentPublicKey as `0x${string}`), checker: TOKEN.address, isApproved: true });
+  const r = await client().execute({ wallet: { address: w.address }, signer: w.signer, calls: [call], feeToken: TOKEN.address, agentIdentity: false });
+  if (r.status !== "CONFIRMED") throw new Error(r.status === "PENDING" ? "It was sent but has not confirmed yet. Wait a minute and press See the price again." : "The wallet did not accept that. Nothing changed.");
+  return r.transactionHash ?? null;
 }
 // ---- Taking what is left out of the wallet ----
 type Out = { to: `0x${string}`; value?: bigint; data?: `0x${string}` };
