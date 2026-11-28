@@ -4,7 +4,7 @@ import { accountHasKey, approvedSignatureCheckers, checkX402Approvals, checkX402
 import { verifyTx } from "@celo/attribution-tags";
 import { createPublicClient, encodeFunctionData, erc20Abi, http, type Hex } from "viem";
 import { DECIMALS, FEE_ROOM, NETWORK, TAG, TOKEN, units } from "./chain";
-import type { Flights, Member, Trip, Tx } from "./trips";
+import type { Flights, Member, Stopped, Trip, Tx } from "./trips";
 
 const client = createClient({ chains: [NETWORK], appCode: [TAG], agentIdentity: false });
 const pub = createPublicClient({ chain: NETWORK.chain, transport: http(NETWORK.publicRpcUrl ?? NETWORK.chain.rpcUrls.default.http[0]) });
@@ -46,6 +46,22 @@ async function send(from: Member, to: string, usd: number, kind: Tx["kind"]): Pr
 }
 export const collect = (trip: Trip, m: Member, organiser: Member) => send(m, organiser.wallet, trip.deposit, "collect");
 export const refund = (trip: Trip, m: Member, organiser: Member) => send(organiser, m.wallet, trip.deposit, "refund");
+
+/** After a key is taken back, the agent tries to move one cent with it anyway, and the answer is kept as proof that it was stopped.
+ *  The wallet is read on-chain first: if it still holds the key, nothing is attempted, so this can only ever be refused. */
+export async function tryStoppedKey(from: Member, to: string): Promise<Stopped | null> {
+  if ((await keyOnChain(from)).held) return null;
+  const at = new Date().toISOString();
+  try {
+    const r = await client.execute({ session: sessionOf(from), feeToken: TOKEN.address,
+      calls: [{ to: TOKEN.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to as Hex, units(0.01)] }) }] });
+    if (r.status === "CONFIRMED") return { at, refused: false, plain: "The transfer went through, which should not be possible.", said: r.transactionHash ?? "" };
+    return { at, refused: true, plain: "The relay would not send it: the wallet no longer holds the agent's key.", said: `relay ${r.status}${r.statusCode ? " " + r.statusCode : ""}`.slice(0, 200) };
+  } catch (e) {
+    const said = String((e as { shortMessage?: string })?.shortMessage || (e as Error)?.message || e).replace(/\s+/g, " ").slice(0, 200);
+    return { at, refused: true, plain: why(e), said };
+  }
+}
 
 /** Plain words for why the relay or the wallet said no. */
 export function why(e: unknown) {

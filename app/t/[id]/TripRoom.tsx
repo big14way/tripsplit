@@ -92,14 +92,19 @@ export default function TripRoom({ id }: { id: string }) {
     step("Your device will ask you to confirm, two or three times the first time");
     await giveKey(wallet, mine, step);
     step("Checking the wallet on-chain");
-    setTrip((await post(`/api/trips/${id}/key`, { memberId: me.memberId, token: me.memberToken })).trip);
+    setTrip((await post(`/api/trips/${id}/key`, { memberId: me.memberId, token: me.memberToken, expect: "granted" })).trip);
   });
   const revoke = () => act("revoke", async () => {
     if (!wallet || !mine || !me) return;
     step("Your device will ask you to confirm");
-    await takeKeyBack(wallet, mine);
-    step("Checking the wallet on-chain");
-    setTrip((await post(`/api/trips/${id}/key`, { memberId: me.memberId, token: me.memberToken })).trip);
+    const hash = await takeKeyBack(wallet, mine);
+    step("Checking the wallet on-chain, then having the agent try the old key");
+    setTrip((await post(`/api/trips/${id}/key`, { memberId: me.memberId, token: me.memberToken, expect: "revoked", hash: hash ?? undefined })).trip);
+  });
+  // Proof that a taken-back key is dead: the agent tries to move one cent with it and the answer is shown.
+  const tryStopped = (memberId: string) => act("stopcheck", async () => {
+    step("The agent is trying to move one cent with the old key");
+    setTrip((await post(`/api/trips/${id}/stopcheck`, { memberId, token: me?.memberId === memberId ? me.memberToken : undefined, organiserToken: orgToken ?? undefined })).trip);
   });
   const identity = () => act("identity", async () => {
     if (!wallet || !me) return;
@@ -218,9 +223,11 @@ export default function TripRoom({ id }: { id: string }) {
               </Row>
               <Row n="03" title="Key" done={mine.key === "granted"}>
                 {mine.key === "granted" ? <>The agent holds a key: {TOKEN.symbol} transfers only, up to {money(cap)} a day, until {day(mine.expiry)}.</> : mine.key === "revoked" ? "You took the key back. The agent can no longer move anything from this wallet." : "The agent has no key to this wallet."}
+                {mine.key === "revoked" && mine.stopped && <div style={{ marginTop: 10, color: "var(--ink)" }}>{mine.stopped.refused ? <>The agent then tried to move one cent with the old key, at {new Date(mine.stopped.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. It was refused: {mine.stopped.plain}</> : mine.stopped.plain}<span className="mono" style={{ display: "block", marginTop: 6, color: "rgba(248,244,235,0.55)", textTransform: "none", letterSpacing: 0 }}>What came back: {mine.stopped.said}</span></div>}
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 14 }}>
                   {mine.key !== "granted" && <button type="button" disabled={!!busy || !ownWallet || !funded} onClick={grant} className="pill pill-accent pill-sm" style={{ opacity: busy || !ownWallet || !funded ? 0.5 : 1 }}>{busy === "grant" ? "Working…" : mine.key === "revoked" ? "Give the key again" : "Give the agent a key"} <Arrow size={12} /></button>}
                   {mine.key === "granted" && <button type="button" disabled={!!busy || !ownWallet} onClick={revoke} className="pill pill-ghost pill-sm" style={{ opacity: busy || !ownWallet ? 0.5 : 1 }}>{busy === "revoke" ? "Working…" : "Take the key back"} <Arrow size={12} /></button>}
+                  {mine.key === "revoked" && <button type="button" disabled={!!busy} onClick={() => tryStopped(mine.id)} className="pill pill-ghost pill-sm" style={{ opacity: busy ? 0.5 : 1 }}>{busy === "stopcheck" ? "Trying…" : "Make the agent try again"} <Arrow size={12} /></button>}
                   {mine.role === "organiser" && mine.key === "granted" && !mine.identity && <button type="button" disabled={!!busy || !ownWallet} onClick={identity} className="pill pill-ghost pill-sm" style={{ opacity: busy ? 0.5 : 1 }}>{busy === "identity" ? "Working…" : "Register the agent's identity"} <Arrow size={12} /></button>}
                 </div>
                 {mine.identity && <div className="mono" style={{ marginTop: 14, color: "var(--accent-soft)" }}>Agent #{mine.identity.agentId} in the ERC-8004 registry{mine.identity.hash ? <> · <a href={txUrl(mine.identity.hash)} target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>transaction</a></> : null}</div>}
@@ -267,6 +274,9 @@ export default function TripRoom({ id }: { id: string }) {
                   {m.role === "organiser" ? <>Card guarantees the room <span className="mono" style={{ opacity: 0.6, marginLeft: 8 }}>Organiser</span></> : m.money === "paid" ? <>{money(trip.deposit)} deposit paid</> : m.money === "refunded" ? <>{money(trip.deposit)} sent back</> : <>{money(trip.deposit)} deposit due</>}
                   {m.txs.map((x) => (<a key={x.hash} href={txUrl(x.hash)} target="_blank" rel="noreferrer" className="mono" style={{ display: "block", marginTop: 6, color: "var(--accent-soft)", textDecoration: "underline", textUnderlineOffset: 4 }}>{x.kind === "collect" ? "Paid" : "Sent back"} · {x.codes?.includes(TAG) ? "tagged" : "tag not read"} · {short(x.hash)}</a>))}
                   {m.note && <span style={{ display: "block", marginTop: 6, fontSize: 14, fontWeight: 400, color: "var(--accent-soft)" }}>{m.note}</span>}
+                  {m.key === "revoked" && m.revokeTx && <a href={txUrl(m.revokeTx)} target="_blank" rel="noreferrer" className="mono" style={{ display: "block", marginTop: 6, color: "var(--accent-soft)", textDecoration: "underline", textUnderlineOffset: 4 }}>Key taken back · {short(m.revokeTx)}</a>}
+                  {m.key === "revoked" && m.stopped?.refused && <span style={{ display: "block", marginTop: 6, fontSize: 14, fontWeight: 400, color: "var(--accent-soft)" }}>The agent tried the old key at {new Date(m.stopped.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} and was refused</span>}
+                  {m.key === "revoked" && isOrganiser && <button type="button" disabled={!!busy} onClick={() => tryStopped(m.id)} className="mono" style={{ display: "block", marginTop: 8, color: "var(--ink)", textDecoration: "underline", textUnderlineOffset: 4, background: "none", border: 0, padding: 0, cursor: "pointer", opacity: busy ? 0.5 : 1 }}>{busy === "stopcheck" ? "Trying…" : "Make the agent try the old key"}</button>}
                 </span>
                 <span className="mono" style={{ color: m.key === "granted" ? "var(--accent-soft)" : "rgba(248,244,235,0.55)" }}>{m.key === "granted" ? `Key: ${money(fromUnits(m.cap))} a day, to ${day(m.expiry)}` : m.key === "revoked" ? "Key taken back" : "No key yet"}</span>
                 <a href={addressUrl(m.wallet)} target="_blank" rel="noreferrer" className="pill pill-ghost pill-sm" style={{ justifySelf: "end", minWidth: 132 }}>{short(m.wallet)} <Arrow size={12} /></a>

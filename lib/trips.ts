@@ -13,7 +13,12 @@ export type Member = {
   agentKey: string; agentPublicKey: string; agentAddress: string;
   cap: string; expiry: number; key: "none" | "granted" | "revoked"; money: "none" | "paid" | "refunded";
   identity?: { agentId: string; hash?: string } | null; txs: Tx[]; note?: string | null;
+  /** After the key was taken back: what happened when the agent tried to use it anyway. */
+  stopped?: Stopped | null;
+  /** The transaction in which the wallet took its key back, as the browser reported it. */
+  revokeTx?: string | null;
 };
+export type Stopped = { at: string; refused: boolean; plain: string; said: string };
 /** One flight search the agent bought over x402, paid from the organiser's wallet under the agent's key. */
 export type Flights = {
   origin: string; destination: string; date: string; at: string;
@@ -107,6 +112,6 @@ export async function withTrip<T>(id: string, fn: (trip: Trip) => Promise<T> | T
 /** What a visitor may see: no tokens, no agent keys. */
 export function publicTrip(t: Trip) {
   return { id: t.id, createdAt: t.createdAt, city: t.city, check_in: t.check_in, check_out: t.check_out, travellers: t.travellers, room: t.room, deposit: t.deposit, booking: t.booking, flights: t.flights ?? null,
-    members: t.members.map((m) => ({ id: m.id, name: m.name, role: m.role, wallet: m.wallet, agentPublicKey: m.agentPublicKey, agentAddress: m.agentAddress, cap: m.cap, expiry: m.expiry, key: m.key, money: m.money, identity: m.identity ?? null, txs: m.txs, note: m.note ?? null })) };
+    members: t.members.map((m) => ({ id: m.id, name: m.name, role: m.role, wallet: m.wallet, agentPublicKey: m.agentPublicKey, agentAddress: m.agentAddress, cap: m.cap, expiry: m.expiry, key: m.key, money: m.money, identity: m.identity ?? null, txs: m.txs, note: m.note ?? null, stopped: m.stopped ?? null, revokeTx: m.revokeTx ?? null })) };
 }
 export type PublicTrip = ReturnType<typeof publicTrip>;

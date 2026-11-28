@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { CannotPay, buyFlights, canPayForData, capFor, collect, expiryFor, flightPrice, keyOnChain, newAgentKey, refund, why } from "@/lib/agent";
+import { tryStoppedKey, CannotPay, buyFlights, canPayForData, capFor, collect, expiryFor, flightPrice, keyOnChain, newAgentKey, refund, why } from "@/lib/agent";
 import { publicTrip, rid, same, withTrip, type Member, type Trip } from "@/lib/trips";
 
 export const runtime = "nodejs";
@@ -7,6 +7,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 180;
 
 class Refuse extends Error { constructor(public status: number, message: string) { super(message); } }
+// Where a test transfer from this wallet would have gone: the organiser, or for the organiser's own wallet, a traveller.
+const elsewhere = (trip: Trip, m: Member) => (trip.members.find((x) => x.id !== m.id && (m.role === "organiser" ? true : x.role === "organiser")) ?? m).wallet;
 const organiserOnly = (trip: Trip, b: Record<string, unknown>) => { if (!same(b.organiserToken, trip.organiserToken)) throw new Refuse(403, "Only the organiser can do that."); };
 const memberOf = (trip: Trip, b: Record<string, unknown>) => {
   const m = trip.members.find((x) => x.id === b.memberId);
@@ -28,8 +30,26 @@ const actions: Record<string, (trip: Trip, b: Record<string, unknown>) => Promis
   },
   // After the browser grants or revokes, the server reads the wallet on-chain instead of taking the browser's word.
   async key(trip, b) {
-    const m = memberOf(trip, b); const k = await keyOnChain(m);
+    const m = memberOf(trip, b); const was = m.key;
+    // Straight after a grant or a revoke, a node can still answer with the old state. When the browser says which change it just made, read again for a few seconds until the chain shows it.
+    const expectHeld = b.expect === "granted" ? true : b.expect === "revoked" ? false : null;
+    let k = await keyOnChain(m);
+    for (let i = 0; i < 6 && expectHeld !== null && k.held !== expectHeld; i++) { await new Promise((r) => setTimeout(r, 1500)); k = await keyOnChain(m); }
     m.key = k.held ? "granted" : m.key === "granted" ? "revoked" : m.key; m.note = null;
+    if (k.held) { m.stopped = null; m.revokeTx = null; }
+    else if (m.key === "revoked" && typeof b.hash === "string" && /^0x[0-9a-fA-F]{64}$/.test(b.hash)) m.revokeTx = b.hash;
+    // The key was just taken back: the agent tries to use it anyway, and the refusal is kept as proof.
+    if (was === "granted" && m.key === "revoked") m.stopped = await tryStoppedKey(m, elsewhere(trip, m)).catch(() => null);
+  },
+  // Anyone on the trip can make the agent try again on a wallet whose key was taken back. It is only attempted when the wallet no longer holds the key.
+  async stopcheck(trip, b) {
+    const m = trip.members.find((x) => x.id === b.memberId);
+    if (!m) throw new Refuse(404, "That traveller is not on this trip.");
+    if (!same(b.organiserToken, trip.organiserToken) && !same(b.token, m.token)) throw new Refuse(403, "Only the organiser or that traveller can ask for this.");
+    if (m.key !== "revoked") throw new Refuse(409, "This wallet's key has not been taken back.");
+    const out = await tryStoppedKey(m, elsewhere(trip, m));
+    if (!out) { m.key = "granted"; throw new Refuse(409, "The wallet holds the agent's key again, so nothing was tried."); }
+    m.stopped = out;
   },
   async sync(trip) {
     for (const m of trip.members) { const k = await keyOnChain(m).catch(() => null); if (k) m.key = k.held ? "granted" : m.key === "granted" ? "revoked" : m.key; }
