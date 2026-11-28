@@ -1,4 +1,5 @@
 import { findRoom } from "@/src/search.mjs";
+import { line, ndjson, streamEvents, vaultLock } from "@/lib/vault-lock";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -7,7 +8,6 @@ export const maxDuration = 180;
 type Req = { city: string; country: string | null; check_in: string; check_out: string; travellers: number; budget_per_person_usd: number | null };
 const cache = new Map<string, { at: number; room: unknown }>();
 const TTL = 15 * 60 * 1000;
-let busy = false; // one browser session at a time
 
 function validate(b: Record<string, unknown>): Req | string {
   const iso = /^\d{4}-\d{2}-\d{2}$/;
@@ -27,27 +27,11 @@ export async function POST(request: Request) {
   let body: Record<string, unknown> = {};
   try { body = await request.json(); } catch { /* empty body */ }
   const req = validate(body);
-  const enc = new TextEncoder();
-  const line = (o: unknown) => enc.encode(JSON.stringify(o) + "\n");
-  if (typeof req === "string") return new Response(line({ error: req }), { status: 400, headers: { "content-type": "application/x-ndjson" } });
+  if (typeof req === "string") return new Response(line({ error: req }), { status: 400, headers: ndjson });
 
   const key = JSON.stringify(req);
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL) return new Response(new ReadableStream({ start(c) { c.enqueue(line({ step: "cache", text: "Found a few minutes ago; showing that result" })); c.enqueue(line({ result: hit.room })); c.close(); } }), { headers: { "content-type": "application/x-ndjson" } });
-  if (busy) return new Response(line({ error: "The agent is already searching for someone else. Try again in a minute." }), { status: 429, headers: { "content-type": "application/x-ndjson" } });
-
-  busy = true;
-  const it = findRoom(req)[Symbol.asyncIterator]();
-  const stream = new ReadableStream({
-    async pull(controller) {
-      try {
-        const { value, done } = await it.next();
-        if (done) { busy = false; controller.close(); return; }
-        if (value?.result) cache.set(key, { at: Date.now(), room: value.result });
-        controller.enqueue(line(value));
-      } catch { busy = false; controller.enqueue(line({ error: "The search stopped unexpectedly." })); controller.close(); }
-    },
-    async cancel() { try { await it.return?.(undefined); } finally { busy = false; } }, // the visitor left: close the browser
-  });
-  return new Response(stream, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" } });
+  if (hit && Date.now() - hit.at < TTL) return new Response(new ReadableStream({ start(c) { c.enqueue(line({ step: "cache", text: "Found a few minutes ago; showing that result" })); c.enqueue(line({ result: hit.room })); c.close(); } }), { headers: ndjson });
+  if (!vaultLock.take()) return new Response(line({ error: "The agent's browser is busy with another request. Try again in a minute." }), { status: 429, headers: ndjson });
+  return streamEvents(findRoom(req), (ev) => { if (ev?.result) cache.set(key, { at: Date.now(), room: ev.result }); });
 }

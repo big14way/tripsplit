@@ -16,12 +16,21 @@ An agent that books a group trip and settles who owes what. It is being built fo
 | Checkout through Agent Vault on its demo page | Test-card key | Passed |
 | Booking.com dry run: find a free-cancellation, pay-at-property room, fill guest details and the card form, stop before "Complete booking" | Test-card key, nothing booked | Passed |
 | Live room search from the web page (`src/search.mjs`): Lagos and Accra, real dates, terms read from the page | Read-only, nothing filled | Passed |
+| Search then approve from the web page (`src/book.mjs`): terms re-checked, details and card form filled, stopped before "Complete booking" | Test-card key, nothing booked | Passed |
 
 Nothing has run on Celo mainnet yet.
 
 ## The web page
 
-A Next.js app at the repo root: a landing page and a trip page. Type a request and Claude Haiku turns it into a city, dates and a head count. The agent then searches Booking.com live through Agent Vault's browser (about a minute, read-only) and shows the cheapest room that passes the rules, with each step as it happens. Booking the room and connecting wallets are not wired into the page yet, so the grant/revoke table is a preview.
+A Next.js app at the repo root: a landing page and a trip page.
+
+1. You type where, when and how many. Claude Haiku turns that into a city, dates and a head count.
+2. The agent searches Booking.com live through Agent Vault's browser (one to three minutes, read-only). It only accepts a hotel rate that states free cancellation and no prepayment, and it passes over rooms that take no card.
+3. You approve. The agent goes back to that hotel, checks the terms and the price again, fills your details from Agent Vault tokens and has Agent Vault type the card.
+
+With an Agent Vault key set to "Fill a test card instead of my card", step 3 is a dry run: it stops before "Complete booking" and nothing can be charged. A real booking needs a real-card key **and** `TRIPSPLIT_LIVE_BOOKING=yes`; that path is written but has not been run. On a deployed site the booking step also asks for `TRIPSPLIT_ORGANISER_CODE`, so visitors cannot use the organiser's card.
+
+Connecting wallets is not wired into the page yet, so the grant/revoke table is a preview.
 
 ```bash
 npm install
@@ -47,10 +56,10 @@ cd .. && npm install
 cp .env.example .env     # add an Agent Vault API key set to "Fill a test card instead of my card"
 node scripts/vault-catalog.mjs
 node scripts/vault-demo-checkout.mjs
-node scripts/booking-dryrun.mjs   # stops before the final booking button
+node scripts/e2e-dry.mjs          # search, then dry-run the booking step; stops before the final button
 ```
 
-`scripts/booking-dryrun.mjs` refuses to run unless the key is test-card only, and refuses any room that is not free cancellation with no payment today.
+With a test-card key the booking step can only dry-run. It stops if the hotel, the room, the price or the terms differ from what was approved.
 
 ## Honest notes
 

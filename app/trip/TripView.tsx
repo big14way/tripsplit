@@ -9,7 +9,9 @@ type Trip = { city: string | null; country: string | null; check_in: string | nu
 const fmt = (d: string | null) => (d ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(d + "T00:00:00Z")) : null);
 const nightsBetween = (a: string | null, b: string | null) => (a && b ? Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 86400000)) : null);
 const money = (n: number) => `$${n.toFixed(2)}`;
-type Room = { hotel: string; room: string | null; address: string | null; total: number; totalText: string; schedule: string | null; cancellation: string | null; each: number; travellers: number; foundAt: string; matched: number | null; rank: number; overBudget?: boolean };
+type Room = { url: string | null; hotel: string; room: string | null; address: string | null; total: number; totalText: string; schedule: string | null; cancellation: string | null; each: number; travellers: number; foundAt: string; matched: number | null; rank: number; overBudget?: boolean };
+type Booking = { status: "idle" | "running" | "done" | "error"; log: string[]; error?: string; result?: { status: string; testCard: boolean; cardAsked: boolean; totalText: string; hotel: string; pageErrors?: string[] } };
+type Vault = { mode: "dry-run" | "live" | "dry-run-no-card" | "unavailable"; card: { brand: string; last4: string } | null; missingDetails: string[]; needsCode: boolean };
 type Search = { status: "idle" | "running" | "done" | "error"; log: string[]; room?: Room; error?: string };
 
 export default function TripView() {
@@ -19,6 +21,10 @@ export default function TripView() {
   const [state, setState] = useState<{ status: "loading" | "ok" | "error"; trip?: Trip; error?: string }>({ status: "loading" });
   const [step, setStep] = useState(1);
   const [search, setSearch] = useState<Search>({ status: "idle", log: [] });
+  const [booking, setBooking] = useState<Booking>({ status: "idle", log: [] });
+  const [vault, setVault] = useState<Vault | null>(null);
+  const [code, setCode] = useState("");
+  useEffect(() => { fetch("/api/book").then((r) => r.json()).then(setVault).catch(() => setVault({ mode: "unavailable", card: null, missingDetails: [], needsCode: false })); }, []);
   const [granted, setGranted] = useState<Record<number, boolean>>({ 0: true });
 
   useEffect(() => {
@@ -38,9 +44,12 @@ export default function TripView() {
     if (!searchKey || !trip) return;
     const ctl = new AbortController();
     const timer = setTimeout(async () => {
-      setSearch({ status: "running", log: [] }); setStep(1);
+      setSearch({ status: "running", log: [] }); setStep(1); setBooking({ status: "idle", log: [] });
       try {
-        const res = await fetch("/api/search", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ city: trip.city, country: trip.country, check_in: trip.check_in, check_out: trip.check_out, travellers: trip.travellers, budget_per_person_usd: trip.budget_per_person_usd }) });
+        const ask = () => fetch("/api/search", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ city: trip.city, country: trip.country, check_in: trip.check_in, check_out: trip.check_out, travellers: trip.travellers, budget_per_person_usd: trip.budget_per_person_usd }) });
+        let res = await ask();
+        // The agent has one browser. If it is still closing the last session, wait and ask again.
+        for (let tries = 0; res.status === 429 && tries < 6; tries++) { await new Promise((r) => setTimeout(r, 5000)); if (ctl.signal.aborted) return; res = await ask(); }
         const reader = res.body!.getReader(); const dec = new TextDecoder(); let buf = "";
         for (;;) {
           const { value, done } = await reader.read(); if (done) break;
@@ -60,6 +69,27 @@ export default function TripView() {
     return () => { clearTimeout(timer); ctl.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchKey]);
+
+  async function approve() {
+    const r = search.room; if (!r?.url || !trip) return;
+    setBooking({ status: "running", log: [] }); setStep(3);
+    try {
+      const res = await fetch("/api/book", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: r.url, hotel: r.hotel, room: r.room, approvedTotal: r.total, check_in: trip.check_in, check_out: trip.check_out, travellers: trip.travellers, code }) });
+      const reader = res.body!.getReader(); const dec = new TextDecoder(); let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split("\n"); buf = lines.pop() ?? "";
+        for (const l of lines) {
+          if (!l.trim()) continue; const ev = JSON.parse(l);
+          if (ev.text) setBooking((s) => ({ ...s, log: [...s.log, ev.text] }));
+          if (ev.result) setBooking((s) => ({ ...s, status: "done", result: ev.result }));
+          if (ev.error) setBooking((s) => ({ ...s, status: "error", error: ev.error }));
+        }
+      }
+      setBooking((s) => (s.status === "running" ? { ...s, status: "error", error: "The booking step ended without an answer. Nothing was booked." } : s));
+    } catch { setBooking((s) => ({ ...s, status: "error", error: "The agent's browser could not be reached. Nothing was booked." })); }
+  }
 
   const room = search.room;
   const live = !!room;
@@ -87,7 +117,7 @@ export default function TripView() {
           <FadeUp delay={0.3} style={{ marginTop: 40 }}>
             <div className="bar" style={{ width: "min(100%, 760px)" }}>
               {([["Room", search.status === "running" ? "Searching…" : money(total)], ["Each", search.status === "running" ? "…" : money(share)], ["Cancel by", search.status === "running" ? "…" : cancelBy], ["Pay today", "$0.00"]] as const).map(([l, v]) => (<div key={l} className="bar-field"><span className="mono" style={{ color: "var(--muted)" }}>{l}</span><span className="val">{v}</span></div>))}
-              <a href="#shares" className="pill pill-accent">See the split <Arrow /></a>
+              <a href={live ? "#approve" : "#shares"} className="pill pill-accent">{live ? "Review and approve" : "See the split"} <Arrow /></a>
             </div>
           </FadeUp>
         </div>
@@ -111,7 +141,7 @@ export default function TripView() {
               <div className="mono eyebrow" style={{ color: "var(--ink)" }}>{search.status === "running" ? "The agent is searching now" : "What the agent just did"}</div>
               <ul style={{ listStyle: "none", padding: 0, margin: "14px 0 0", display: "grid", gap: 8, fontSize: 15, lineHeight: 1.45 }}>
                 {search.log.map((l, i) => (<motion.li key={i + l} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE }} style={{ display: "flex", gap: 10 }}><span style={{ color: "var(--accent)" }}>{String(i + 1).padStart(2, "0")}</span><span>{l}</span></motion.li>))}
-                {search.status === "running" && <li style={{ opacity: 0.6 }}>This takes about a minute: it is driving a real browser.</li>}
+                {search.status === "running" && <li style={{ opacity: 0.6 }}>This takes one to three minutes: it is driving a real browser and reading each hotel's terms.</li>}
               </ul>
             </div>
           )}
@@ -120,9 +150,44 @@ export default function TripView() {
           )}
           {search.status === "error" && <p style={{ margin: "18px 0 0", color: "var(--accent-soft)" }}>{search.error} The figures below fall back to the room from our dry run on {dryRun.date}: the {dryRun.room} at {dryRun.hotel}, {money(dryRun.total)}.</p>}
           {search.status === "idle" && state.status !== "loading" && <p style={{ margin: "18px 0 0" }}>Until a search runs, the figures on this page are the room from our dry run on {dryRun.date}: the {dryRun.room} at {dryRun.hotel} in {dryRun.city}, {money(dryRun.total)} for one night.</p>}
-          <p style={{ margin: "18px 0 0" }}>The search only reads. Booking the room and collecting the shares are not connected to this page yet.</p>
+          <p style={{ margin: "18px 0 0" }}>The search only reads. Nothing of yours is used until you approve below.</p>
         </div>
       </section>
+
+      {/* the decision: shown once the agent has a room that passed the rules */}
+      {live && room && (
+        <section id="approve" className="wrap" style={{ paddingBottom: 120, scrollMarginTop: 110 }}>
+          <Eyebrow>The decision <span className="dim">·</span> yours</Eyebrow>
+          <Lines className="display" style={{ fontSize: "clamp(40px, 5.6vw, 84px)", marginTop: 26, lineHeight: 0.95 }} lines={[<>Book it for <span className="serif">{room.totalText}?</span></>]} />
+          <p style={{ fontSize: "clamp(18px, 1.52vw, 23px)", lineHeight: 1.4, letterSpacing: "-0.015em", maxWidth: 760, margin: "26px 0 0" }}>{room.room ? `${room.room}, ` : ""}{room.hotel}. {money(room.each)} each for {n} {n === 1 ? "traveller" : "travellers"}. {room.schedule ?? "No payment today."} {room.cancellation ?? ""}</p>
+          <FadeUp style={{ marginTop: 34, display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center" }}>
+            <div className="bar" style={{ width: "min(100%, 820px)" }}>
+              {([["Total", room.totalText], ["Pay today", "$0.00"], ["Card", vault?.card ? `Ending ${vault.card.last4}` : "None saved"], ["Mode", vault?.mode === "live" ? "Real booking" : "Dry run"]] as const).map(([l, v]) => (<div key={l} className="bar-field"><span className="mono" style={{ color: "var(--muted)" }}>{l}</span><span className="val">{v}</span></div>))}
+              <button type="button" onClick={approve} disabled={booking.status === "running" || !room.url || vault?.mode === "unavailable" || (vault?.needsCode && code.length < 8)} className="pill pill-accent" style={{ opacity: booking.status === "running" || !room.url ? 0.55 : 1 }}>{booking.status === "running" ? "Working…" : booking.status === "done" ? "Run it again" : "Approve"} <Arrow /></button>
+            </div>
+            {vault?.needsCode && <input value={code} onChange={(e) => setCode(e.target.value)} type="password" autoComplete="off" placeholder="Organiser's code" aria-label="Organiser's code" style={{ height: 56, borderRadius: 999, border: "1px solid var(--line)", background: "transparent", padding: "0 22px", width: 220, outline: 0 }} />}
+          </FadeUp>
+          <p className="mono" style={{ color: "var(--accent-soft)", marginTop: 18, maxWidth: 820, textTransform: "none", letterSpacing: "0.02em", fontSize: 13, lineHeight: 1.6 }}>
+            {vault?.mode === "live" ? "This will make a real booking in your name with your saved card as the guarantee." : vault?.mode === "dry-run-no-card" ? "Dry run: the agent goes to the final step, leaves the card form empty and stops before “Complete booking”." : vault?.mode === "unavailable" ? "Agent Vault is not reachable, so the booking step is switched off." : "Dry run: Agent Vault types its test card, never yours, and the agent stops before “Complete booking”. Nothing is booked."}
+            {vault?.missingDetails.length ? ` Missing in Agent Vault: ${vault.missingDetails.join(", ").replace(/_/g, " ")}.` : ""}
+          </p>
+          {(booking.status !== "idle") && (
+            <div style={{ marginTop: 30, borderTop: "1px solid var(--line)", paddingTop: 22, maxWidth: 820 }}>
+              <div className="mono eyebrow">{booking.status === "running" ? "The agent is at the hotel's checkout now" : "What the agent just did"}</div>
+              <ul style={{ listStyle: "none", padding: 0, margin: "16px 0 0", display: "grid", gap: 10, fontSize: 16, lineHeight: 1.45 }}>
+                {booking.log.map((l, i) => (<motion.li key={i + l} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE }} style={{ display: "flex", gap: 12 }}><span className="mono" style={{ color: "var(--accent)" }}>{String(i + 1).padStart(2, "0")}</span><span>{l}</span></motion.li>))}
+                {booking.status === "running" && <li style={{ opacity: 0.6, fontSize: 15 }}>About a minute. If Agent Vault asks you to approve something, it will wait for you.</li>}
+              </ul>
+              {booking.status === "done" && booking.result && (
+                <p style={{ fontSize: "clamp(20px, 1.9vw, 28px)", fontWeight: 600, letterSpacing: "-0.03em", lineHeight: 1.2, margin: "24px 0 0" }}>
+                  {booking.result.status === "dry-run" ? "Stopped before “Complete booking”. Nothing is booked, and nothing can be charged." : booking.result.status === "submitted" ? "Booking submitted. Booking.com sends the confirmation to your email; the agent cannot read the page after a card fill." : booking.result.status === "needs-you" ? "Your bank is asking for a code. Finish that step yourself; the agent stops here." : `Booking.com did not accept it${booking.result.pageErrors?.length ? `: ${booking.result.pageErrors[0]}` : "."}`}
+                </p>
+              )}
+              {booking.status === "error" && <p style={{ fontSize: 18, color: "var(--accent-soft)", margin: "22px 0 0" }}>{booking.error}</p>}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* the run, as the template's day card */}
       <section className="wrap" style={{ paddingBottom: 120 }}>

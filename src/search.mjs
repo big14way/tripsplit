@@ -4,10 +4,10 @@
 // and no payment today, and the total is readable.
 import { chromium } from "@agentvault/playwright";
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const asText = (s) => (typeof s === "string" ? s : JSON.stringify(s));
 
-async function snapshotAll(page, maxPages = 6) {
+export async function snapshotAll(page, maxPages = 6) {
   let text = "", cursor;
   for (let i = 0; i < maxPages; i++) {
     const t = asText(await page.snapshot(cursor === undefined ? {} : { cursor, depth: 12 }));
@@ -19,13 +19,16 @@ async function snapshotAll(page, maxPages = 6) {
   return text;
 }
 
+// The rate to pick on a hotel page: the first row that states both conditions, not simply the first row.
+export const RATE_SELECT = 'tr:has-text("Free cancellation"):has-text("No prepayment needed") select[name^="nr_rooms_"] >> nth=0';
+
 export function searchUrl({ city, country, check_in, check_out, travellers }) {
   const q = new URLSearchParams({
     ss: country ? `${city}, ${country}` : city,
     checkin: check_in, checkout: check_out,
     group_adults: String(travellers), no_rooms: "1", group_children: "0",
     selected_currency: "USD", lang: "en-us",
-    nflt: "fc=2;fc=5", // free cancellation; no prepayment
+    nflt: "fc=2;fc=5;ht_id=204", // free cancellation; no prepayment; hotels only
     order: "price",
   });
   return `https://www.booking.com/searchresults.html?${q}`;
@@ -41,11 +44,12 @@ export function readTerms(s) {
   const address = (s.match(/heading "[^"]+" \[level=1\][^\n]*\n(?:[^\n]*\n){0,6}?[^\n]*button "([^"]{8,140})" \[ref/) || [])[1] ?? null;
   const noPaymentToday = /No payment today|No payment needed now|No prepayment needed/.test(s);
   const freeCancellation = /Free cancellation/.test(s);
-  return { hotel, room, address, total, totalText, schedule, cancellation, noPaymentToday, freeCancellation };
+  const cardNeeded = !/No credit card needed/i.test(s); // Booking.com says so on the page when a room takes no card
+  return { hotel, room, address, total, totalText, schedule, cancellation, noPaymentToday, freeCancellation, cardNeeded };
 }
 
 /** Async generator: yields { step, text } progress events, then { result } or { error }. */
-export async function* findRoom(req, { maxTries = 4 } = {}) {
+export async function* findRoom(req, { maxTries = 6, requireCard = true } = {}) {
   const need = ["city", "check_in", "check_out", "travellers"].filter((k) => !req[k]);
   if (need.length) { yield { error: `Missing: ${need.join(", ")}` }; return; }
   let browser;
@@ -59,31 +63,34 @@ export async function* findRoom(req, { maxTries = 4 } = {}) {
     const first = asText(await list.snapshot());
     const matched = Number((first.match(/checkbox "Free cancellation: ([\d,]+) propert/) || [])[1]?.replace(/,/g, "") ?? NaN);
     const { count } = await list.locator('a[data-testid="title-link"]').counts();
-    if (!count) { yield { error: `Booking.com showed no rooms in ${req.city} for those dates with free cancellation and no prepayment.` }; return; }
-    yield { step: "filter", text: `${Number.isFinite(matched) ? matched : count} places in ${req.city} offer free cancellation and no prepayment`, matched: Number.isFinite(matched) ? matched : null };
+    if (!count) { yield { error: `Booking.com showed no hotels in ${req.city} for those dates with free cancellation and no prepayment.` }; return; }
+    yield { step: "filter", text: `${Number.isFinite(matched) ? matched : count} hotels in ${req.city} offer free cancellation and no prepayment`, matched: Number.isFinite(matched) ? matched : null };
 
     let cheapestOverBudget = null;
     for (let i = 0; i < Math.min(maxTries, count); i++) {
       let page;
       try {
-        if (i > 0) {
-          // Booking.com covers the results with a sign-in prompt after a while, which blocks clicks.
-          // Close it if its button is there; otherwise load the results again.
-          const dismiss = list.locator('[data-bui-trap-root] button[aria-label*="ismiss"]');
-          if ((await dismiss.counts()).visible) await dismiss.first().click();
-          else { await list.goto(searchUrl(req), { waitUntil: "domcontentloaded" }); await list.waitForSelector('a[data-testid="title-link"]', { timeout: 30000 }); await sleep(1500); }
-        }
+        // Booking.com sometimes covers the results with a sign-in prompt, which blocks clicks.
+        // Close it if its button is there; on later tries, load the results again instead.
+        const dismiss = list.locator('[data-bui-trap-root] button[aria-label*="ismiss"]');
+        if ((await dismiss.counts().catch(() => ({ visible: 0 }))).visible) { await dismiss.first().click({ timeout: 5000 }).catch(() => {}); await sleep(600); }
+        else if (i > 0) { await list.goto(searchUrl(req), { waitUntil: "domcontentloaded" }); await list.waitForSelector('a[data-testid="title-link"]', { timeout: 30000 }); await sleep(1500); }
         await list.locator('a[data-testid="title-link"]').nth(i).click({ timeout: 12000 });
         page = await list.waitForPopup({ timeout: 20000 });
         yield { step: "property", text: `Opening result ${i + 1} and choosing one room` };
         // wait for the page itself, not a fixed time: slow connections made the first version miss the total
         await page.waitForSelector('select[name^="nr_rooms_"]', { timeout: 30000 });
+        // The hotel's own address, so the booking step can return to exactly this hotel later.
+        const url = (await page.listFrames().catch(() => []))[0]?.url ?? null;
         await sleep(1500);
-        await page.selectOption('select[name^="nr_rooms_"] >> nth=0', "1");
+        if (!(await page.locator(RATE_SELECT).counts()).count) { yield { step: "skip", text: `Result ${i + 1}: no rate with both free cancellation and no prepayment, so it was skipped` }; continue; }
+        await page.selectOption(RATE_SELECT, "1");
         await sleep(1200);
         await page.click('.hprt-reservation-cta button[type="submit"] >> visible=true');
         await page.waitForSelector('button[name="book"]', { timeout: 30000 });
-        await sleep(2500);
+        // the price summary sometimes arrives after the form; give it a moment before reading
+        await page.waitForSelector('h2:has-text("Your price summary")', { timeout: 8000 }).catch(() => {});
+        await sleep(1500);
         let snap = await snapshotAll(page);
         if (readTerms(snap).total === null) { await sleep(4000); snap = await snapshotAll(page); }
         if (process.env.SEARCH_FORCE_SKIP && i < Number(process.env.SEARCH_FORCE_SKIP)) { yield { step: "skip", text: `Result ${i + 1}: skipped on purpose (test)` }; continue; }
@@ -91,9 +98,11 @@ export async function* findRoom(req, { maxTries = 4 } = {}) {
         const terms = readTerms(snap);
         if (!terms.hotel || terms.total === null) { yield { step: "skip", text: `Result ${i + 1}: the total could not be read, so it was skipped` }; continue; }
         if (!terms.freeCancellation || !terms.noPaymentToday) { yield { step: "skip", text: `${terms.hotel}: the page did not confirm free cancellation and no payment today, so it was skipped` }; continue; }
+        // This build exists to show a card checkout through Agent Vault, so it passes over rooms that take no card.
+        if (requireCard && !terms.cardNeeded) { yield { step: "skip", text: `${terms.hotel}: this room takes no card, so there is nothing for Agent Vault to do. Passed over.` }; continue; }
         const each = terms.total / req.travellers;
         yield { step: "terms", text: `${terms.hotel}: ${terms.totalText} in total, ${terms.schedule ?? "no payment today"}, ${terms.cancellation ?? "free cancellation"}` };
-        const room = { ...terms, each, travellers: req.travellers, check_in: req.check_in, check_out: req.check_out, city: req.city, foundAt: new Date().toISOString(), matched: Number.isFinite(matched) ? matched : null, rank: i + 1 };
+        const room = { ...terms, url, each, travellers: req.travellers, check_in: req.check_in, check_out: req.check_out, city: req.city, foundAt: new Date().toISOString(), matched: Number.isFinite(matched) ? matched : null, rank: i + 1 };
         if (req.budget_per_person_usd && each > req.budget_per_person_usd) {
           // Results are sorted cheapest first, so later ones will not fit the budget either.
           cheapestOverBudget = room;
