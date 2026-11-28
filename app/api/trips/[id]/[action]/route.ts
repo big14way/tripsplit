@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { tryStoppedKey, CannotPay, buyFlights, canPayForData, capFor, collect, expiryFor, flightPrice, keyOnChain, newAgentKey, refund, why } from "@/lib/agent";
+import { tryStoppedKey, walletActedIn, CannotPay, buyFlights, canPayForData, capFor, collect, expiryFor, flightPrice, keyOnChain, newAgentKey, refund, why } from "@/lib/agent";
 import { publicTrip, rid, same, withTrip, type Member, type Trip } from "@/lib/trips";
 
 export const runtime = "nodejs";
@@ -37,7 +37,7 @@ const actions: Record<string, (trip: Trip, b: Record<string, unknown>) => Promis
     for (let i = 0; i < 6 && expectHeld !== null && k.held !== expectHeld; i++) { await new Promise((r) => setTimeout(r, 1500)); k = await keyOnChain(m); }
     m.key = k.held ? "granted" : m.key === "granted" ? "revoked" : m.key; m.note = null;
     if (k.held) { m.stopped = null; m.revokeTx = null; }
-    else if (m.key === "revoked" && typeof b.hash === "string" && /^0x[0-9a-fA-F]{64}$/.test(b.hash)) m.revokeTx = b.hash;
+    else if (m.key === "revoked" && typeof b.hash === "string" && /^0x[0-9a-fA-F]{64}$/.test(b.hash) && (await walletActedIn(m.wallet, b.hash))) m.revokeTx = b.hash;
     // The key was just taken back: the agent tries to use it anyway, and the refusal is kept as proof.
     if (was === "granted" && m.key === "revoked") m.stopped = await tryStoppedKey(m, elsewhere(trip, m)).catch(() => null);
   },
@@ -50,6 +50,8 @@ const actions: Record<string, (trip: Trip, b: Record<string, unknown>) => Promis
     const out = await tryStoppedKey(m, elsewhere(trip, m));
     if (!out) { m.key = "granted"; throw new Refuse(409, "The wallet holds the agent's key again, so nothing was tried."); }
     m.stopped = out;
+    // A revoke link can be added later, but only one the chain confirms came from this wallet.
+    if (!m.revokeTx && typeof b.hash === "string" && /^0x[0-9a-fA-F]{64}$/.test(b.hash) && (await walletActedIn(m.wallet, b.hash))) m.revokeTx = b.hash;
   },
   async sync(trip) {
     for (const m of trip.members) { const k = await keyOnChain(m).catch(() => null); if (k) m.key = k.held ? "granted" : m.key === "granted" ? "revoked" : m.key; }

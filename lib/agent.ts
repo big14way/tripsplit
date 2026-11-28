@@ -47,6 +47,12 @@ async function send(from: Member, to: string, usd: number, kind: Tx["kind"]): Pr
 export const collect = (trip: Trip, m: Member, organiser: Member) => send(m, organiser.wallet, trip.deposit, "collect");
 export const refund = (trip: Trip, m: Member, organiser: Member) => send(organiser, m.wallet, trip.deposit, "refund");
 
+/** Is this a successful transaction in which that wallet itself emitted an event? Used before a revoke link is shown. */
+export async function walletActedIn(wallet: string, hash: string) {
+  const r = await pub.getTransactionReceipt({ hash: hash as Hex }).catch(() => null);
+  return !!r && r.status === "success" && r.logs.some((l) => l.address.toLowerCase() === wallet.toLowerCase());
+}
+
 /** After a key is taken back, the agent tries to move one cent with it anyway, and the answer is kept as proof that it was stopped.
  *  The wallet is read on-chain first: if it still holds the key, nothing is attempted, so this can only ever be refused. */
 export async function tryStoppedKey(from: Member, to: string): Promise<Stopped | null> {
