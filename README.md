@@ -15,16 +15,17 @@ An agent that books a group trip and settles who owes what. It is being built fo
 | Three-wallet trip: each person grants a capped key, the agent collects shares, one person revokes | Celo Sepolia (testnet) | Passed, see `spike/sim-results.json` |
 | Checkout through Agent Vault on its demo page | Test-card key | Passed |
 | Booking.com dry run: find a free-cancellation, pay-at-property room, fill guest details and the card form, stop before "Complete booking" | Test-card key, nothing booked | Passed |
+| Live room search from the web page (`src/search.mjs`): Lagos and Accra, real dates, terms read from the page | Read-only, nothing filled | Passed |
 
 Nothing has run on Celo mainnet yet.
 
 ## The web page
 
-A Next.js app at the repo root: a landing page and a trip page. Type a request and Claude Haiku turns it into a city, dates and a head count. The room, the shares and the grant/revoke table on the trip page are a preview built from the dry run above; live search and wallet connection are not wired in yet.
+A Next.js app at the repo root: a landing page and a trip page. Type a request and Claude Haiku turns it into a city, dates and a head count. The agent then searches Booking.com live through Agent Vault's browser (about a minute, read-only) and shows the cheapest room that passes the rules, with each step as it happens. Booking the room and connecting wallets are not wired into the page yet, so the grant/revoke table is a preview.
 
 ```bash
 npm install
-cp .env.example .env     # add ANTHROPIC_API_KEY
+cp .env.example .env     # add ANTHROPIC_API_KEY and the Agent Vault key
 npm run dev              # http://localhost:3000
 ```
 

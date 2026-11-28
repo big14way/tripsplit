@@ -9,6 +9,8 @@ type Trip = { city: string | null; country: string | null; check_in: string | nu
 const fmt = (d: string | null) => (d ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(d + "T00:00:00Z")) : null);
 const nightsBetween = (a: string | null, b: string | null) => (a && b ? Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 86400000)) : null);
 const money = (n: number) => `$${n.toFixed(2)}`;
+type Room = { hotel: string; room: string | null; address: string | null; total: number; totalText: string; schedule: string | null; cancellation: string | null; each: number; travellers: number; foundAt: string; matched: number | null; rank: number; overBudget?: boolean };
+type Search = { status: "idle" | "running" | "done" | "error"; log: string[]; room?: Room; error?: string };
 
 export default function TripView() {
   const q = useSearchParams();
@@ -16,6 +18,7 @@ export default function TripView() {
   const message = `A room in ${where}. When: ${when}. Travellers: ${people}.`;
   const [state, setState] = useState<{ status: "loading" | "ok" | "error"; trip?: Trip; error?: string }>({ status: "loading" });
   const [step, setStep] = useState(1);
+  const [search, setSearch] = useState<Search>({ status: "idle", log: [] });
   const [granted, setGranted] = useState<Record<number, boolean>>({ 0: true });
 
   useEffect(() => {
@@ -27,9 +30,44 @@ export default function TripView() {
   }, [message]);
 
   const trip = state.trip;
+  const ready = state.status === "ok" && trip && !trip.missing.length && trip.city && trip.check_in && trip.check_out && trip.travellers;
+  const searchKey = ready ? JSON.stringify([trip.city, trip.country, trip.check_in, trip.check_out, trip.travellers, trip.budget_per_person_usd]) : "";
+
+  // Live search: the agent's browser steps arrive as they happen.
+  useEffect(() => {
+    if (!searchKey || !trip) return;
+    const ctl = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearch({ status: "running", log: [] }); setStep(1);
+      try {
+        const res = await fetch("/api/search", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json" }, body: JSON.stringify({ city: trip.city, country: trip.country, check_in: trip.check_in, check_out: trip.check_out, travellers: trip.travellers, budget_per_person_usd: trip.budget_per_person_usd }) });
+        const reader = res.body!.getReader(); const dec = new TextDecoder(); let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read(); if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split("\n"); buf = lines.pop() ?? "";
+          for (const l of lines) {
+            if (!l.trim()) continue; const ev = JSON.parse(l);
+            if (ev.text) setSearch((s) => ({ ...s, log: [...s.log, ev.text] }));
+            if (ev.step === "terms") setStep(2);
+            if (ev.result) setSearch((s) => ({ ...s, status: "done", room: ev.result }));
+            if (ev.error) setSearch((s) => ({ ...s, status: "error", error: ev.error }));
+          }
+        }
+        setSearch((s) => (s.status === "running" ? { ...s, status: "error", error: "The search ended without a result." } : s));
+      } catch { if (!ctl.signal.aborted) setSearch((s) => ({ ...s, status: "error", error: "The agent's browser could not be reached." })); }
+    }, 350);
+    return () => { clearTimeout(timer); ctl.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchKey]);
+
+  const room = search.room;
+  const live = !!room;
+  const total = room?.total ?? dryRun.total;
+  const cancelBy = room?.cancellation?.replace(/^Free cancellation before\s*/i, "") || dryRun.cancelBy;
   const n = Math.min(8, Math.max(1, trip?.travellers ?? (parseInt(people, 10) || 3)));
   const nights = nightsBetween(trip?.check_in ?? null, trip?.check_out ?? null);
-  const share = dryRun.total / n;
+  const share = total / n;
   const limit = Math.ceil((share + 1) * 2) / 2; // share plus room for the agent's own fees
   const city = trip?.city ?? where;
   const names = useMemo(() => Array.from({ length: n }, (_, i) => (i === 0 ? "You, the organiser" : `Traveller ${i + 1}`)), [n]);
@@ -48,7 +86,7 @@ export default function TripView() {
           <Lines as="h1" className="display" delay={0.1} style={{ fontSize: "clamp(48px, 7.6vw, 115px)", marginTop: 24 }} lines={[<>A room in <span className="serif">{city}.</span></>]} />
           <FadeUp delay={0.3} style={{ marginTop: 40 }}>
             <div className="bar" style={{ width: "min(100%, 760px)" }}>
-              {([["Room", money(dryRun.total)], ["Each", money(share)], ["Cancel by", dryRun.cancelBy], ["Pay today", "$0.00"]] as const).map(([l, v]) => (<div key={l} className="bar-field"><span className="mono" style={{ color: "var(--muted)" }}>{l}</span><span className="val">{v}</span></div>))}
+              {([["Room", search.status === "running" ? "Searching…" : money(total)], ["Each", search.status === "running" ? "…" : money(share)], ["Cancel by", search.status === "running" ? "…" : cancelBy], ["Pay today", "$0.00"]] as const).map(([l, v]) => (<div key={l} className="bar-field"><span className="mono" style={{ color: "var(--muted)" }}>{l}</span><span className="val">{v}</span></div>))}
               <a href="#shares" className="pill pill-accent">See the split <Arrow /></a>
             </div>
           </FadeUp>
@@ -68,8 +106,21 @@ export default function TripView() {
           {state.status === "ok" && trip?.question && <p style={{ margin: 0, color: "var(--ink)" }}>{trip.question}</p>}
           {state.status === "ok" && !trip?.question && <p style={{ margin: 0 }}>You typed “{where}”, “{when}” and “{people}”. The agent turned that into a city, two dates and a head count, and it would ask if anything were missing.</p>}
           {state.status === "loading" && <p style={{ margin: 0 }}>The agent is turning what you typed into a city, two dates and a head count.</p>}
-          <p style={{ margin: "18px 0 0" }}>The room below is the one the agent found in our dry run on {dryRun.date}: the {dryRun.room} at {dryRun.hotel} in {dryRun.city}, {money(dryRun.total)} for one night. Live search for your own dates is the next piece being connected, so the figures on this page are that example.</p>
-          <p style={{ margin: "18px 0 0" }}>No payment today, and free cancellation before {dryRun.cancelBy}. The agent read both on the page before it filled anything in.</p>
+          {(search.status === "running" || search.log.length > 0) && (
+            <div style={{ margin: "22px 0 0", borderTop: "1px solid var(--line)", paddingTop: 18 }}>
+              <div className="mono eyebrow" style={{ color: "var(--ink)" }}>{search.status === "running" ? "The agent is searching now" : "What the agent just did"}</div>
+              <ul style={{ listStyle: "none", padding: 0, margin: "14px 0 0", display: "grid", gap: 8, fontSize: 15, lineHeight: 1.45 }}>
+                {search.log.map((l, i) => (<motion.li key={i + l} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE }} style={{ display: "flex", gap: 10 }}><span style={{ color: "var(--accent)" }}>{String(i + 1).padStart(2, "0")}</span><span>{l}</span></motion.li>))}
+                {search.status === "running" && <li style={{ opacity: 0.6 }}>This takes about a minute: it is driving a real browser.</li>}
+              </ul>
+            </div>
+          )}
+          {live && room && (
+            <p style={{ margin: "18px 0 0", color: "var(--ink)" }}>Found live: {room.room ? `the ${room.room} at ` : ""}{room.hotel}{room.address ? `, ${room.address}` : ""}. {room.totalText} for the stay, which is {money(room.each)} each. {room.schedule ?? "No payment today."} {room.cancellation ?? ""}{room.overBudget ? " This is the cheapest room that passed the rules, and it is over the budget you gave." : ""}</p>
+          )}
+          {search.status === "error" && <p style={{ margin: "18px 0 0", color: "var(--accent-soft)" }}>{search.error} The figures below fall back to the room from our dry run on {dryRun.date}: the {dryRun.room} at {dryRun.hotel}, {money(dryRun.total)}.</p>}
+          {search.status === "idle" && state.status !== "loading" && <p style={{ margin: "18px 0 0" }}>Until a search runs, the figures on this page are the room from our dry run on {dryRun.date}: the {dryRun.room} at {dryRun.hotel} in {dryRun.city}, {money(dryRun.total)} for one night.</p>}
+          <p style={{ margin: "18px 0 0" }}>The search only reads. Booking the room and collecting the shares are not connected to this page yet.</p>
         </div>
       </section>
 
@@ -123,7 +174,7 @@ export default function TripView() {
             return (
               <FadeUp key={name} delay={i * 0.06} className="share-row" style={{ display: "grid", gridTemplateColumns: "minmax(0, 2.1fr) minmax(0, 1.3fr) minmax(0, 1.2fr) auto", alignItems: "center", gap: 20, padding: "22px 0", borderBottom: "1px solid var(--line)" }}>
                 <span style={{ fontSize: "clamp(26px, 2.7vw, 41px)", fontWeight: 600, letterSpacing: "-0.04em", lineHeight: 1.05 }}>{name}</span>
-                <span style={{ fontSize: "clamp(18px, 1.5vw, 22px)", fontWeight: 600, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" }}>{i === 0 ? money(dryRun.total) : money(share)} <span className="mono" style={{ opacity: 0.6, marginLeft: 8 }}>{i === 0 ? "On the card" : "Their share"}</span></span>
+                <span style={{ fontSize: "clamp(18px, 1.5vw, 22px)", fontWeight: 600, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" }}>{i === 0 ? money(total) : money(share)} <span className="mono" style={{ opacity: 0.6, marginLeft: 8 }}>{i === 0 ? "On the card" : "Their share"}</span></span>
                 <span className="mono" style={{ color: on ? "var(--accent-soft)" : "rgba(248,244,235,0.55)" }}>{on ? `Limit ${money(i === 0 ? 1 : limit)} a day` : "No key granted"}</span>
                 <button type="button" onClick={() => setGranted((g) => ({ ...g, [i]: !on }))} className={`pill pill-sm ${on ? "pill-ghost" : "pill-accent"}`} style={{ justifySelf: "end", minWidth: 132 }}>{on ? "Revoke" : "Grant key"} <Arrow size={12} /></button>
               </FadeUp>
