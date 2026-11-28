@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Arrow, EASE, Eyebrow, FadeUp, Lines, Photo } from "@/components/ui";
 import { CHAIN_NAME, FEE_ROOM, MAINNET, TAG, TOKEN, addressUrl, fromUnits, txUrl } from "@/lib/chain";
 import type { PublicTrip } from "@/lib/trips";
-import { explain, findWallet, giveKey, loadWallet, makeWallet, passkeysWork, quoteKey, readBalances, registerAgent, takeKeyBack, type MyWallet } from "@/lib/wallet-client";
+import { explain, findWallet, giveKey, loadWallet, makeWallet, passkeysWork, planSendOut, quoteKey, readBalances, registerAgent, sendOut, takeKeyBack, type Leftovers, type MyWallet } from "@/lib/wallet-client";
 
 type Member = PublicTrip["members"][number];
 const money = (n: number) => `$${n.toFixed(2)}`;
@@ -27,6 +27,9 @@ export default function TripRoom({ id }: { id: string }) {
   const [copied, setCopied] = useState<string | null>(null);
   const [canPasskey, setCanPasskey] = useState(true);
   const quoted = useRef("");
+  const [outTo, setOutTo] = useState("");
+  const [outPlan, setOutPlan] = useState<Leftovers | null>(null);
+  const [outDone, setOutDone] = useState<{ hash: string | null; token: number; celo: number; to: string } | null>(null);
 
   useEffect(() => {
     try { setMe(JSON.parse(localStorage.getItem(`tripsplit:me:${id}`) ?? "null")); setOrgToken(localStorage.getItem(`tripsplit:org:${id}`)); } catch { /* private mode */ }
@@ -97,6 +100,14 @@ export default function TripRoom({ id }: { id: string }) {
   const organise = (action: "collect" | "refund", status?: string) => act(action + (status ?? ""), async () => {
     step(action === "collect" ? "The agent is moving each deposit from the traveller's wallet to yours" : "The agent is sending each deposit back from your wallet");
     setTrip((await post(`/api/trips/${id}/${action}`, { organiserToken: orgToken })).trip);
+  });
+  // Taking what is left out of the wallet: first show what would go, then send on a second press.
+  const planOut = () => act("plan-out", async () => { if (!wallet) return; setOutDone(null); setOutPlan(await planSendOut(wallet, outTo.trim())); });
+  const sendLeft = () => act("send-out", async () => {
+    if (!wallet) return; const to = outTo.trim();
+    const r = await sendOut(wallet, to, step);
+    setOutPlan(null); setOutDone({ hash: r.hash, token: r.token, celo: r.celo, to });
+    readBalances(wallet.address).then(setBal).catch(() => {});
   });
   const setBooking = (status: string) => act("booking", async () => { setTrip((await post(`/api/trips/${id}/booking`, { organiserToken: orgToken, status })).trip); });
 
@@ -184,6 +195,24 @@ export default function TripRoom({ id }: { id: string }) {
                 </div>
                 {mine.identity && <div className="mono" style={{ marginTop: 14, color: "var(--accent-soft)" }}>Agent #{mine.identity.agentId} in the ERC-8004 registry{mine.identity.hash ? <> · <a href={txUrl(mine.identity.hash)} target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>transaction</a></> : null}</div>}
               </Row>
+              {ownWallet && (
+                <Row n="04" title="Leftovers" done={!!outDone}>
+                  This wallet is yours, and so is whatever is left in it. You can send it to another address, such as your everyday wallet, at any time.
+                  <div style={{ marginTop: 8, fontSize: 14.5, color: "var(--body)" }}>The network fee comes out of this wallet, so a little stays behind, and a balance smaller than the fee cannot be sent.{mine.key === "granted" && mine.money === "none" && mine.role === "traveller" ? " The agent has not collected your deposit yet. If you empty the wallet first, it will have nothing to collect." : ""}{mine.role === "organiser" && refundable > 0 ? " You are holding deposits that go back to the others if the booking is cancelled. Leave enough here for that." : ""}</div>
+                  <input value={outTo} onChange={(e) => { setOutTo(e.target.value); setOutPlan(null); }} spellCheck={false} autoComplete="off" placeholder="Address to send to, 0x…" aria-label="Address to send what is left to" style={{ width: "100%", height: 48, marginTop: 14, borderRadius: 999, border: "1px solid var(--line)", background: "transparent", padding: "0 20px", fontSize: 14.5, fontFamily: "var(--font-mono, monospace)", outline: 0 }} />
+                  {!outPlan && <div style={{ marginTop: 12 }}><button type="button" disabled={!!busy || !outTo.trim()} onClick={planOut} className="pill pill-ghost pill-sm" style={{ opacity: busy || !outTo.trim() ? 0.5 : 1 }}>{busy === "plan-out" ? "Working it out…" : "Send what's left to this address"} <Arrow size={12} /></button></div>}
+                  {outPlan && (
+                    <div style={{ marginTop: 14 }}>
+                      <div>This sends {outPlan.token > 0 ? <>{outPlan.token.toFixed(2)} {TOKEN.symbol}{outPlan.celo > 0 ? " and " : ""}</> : null}{outPlan.celo > 0 ? <>{outPlan.celo.toFixed(4)} CELO</> : null} to {short(outTo.trim())}. The fee, at most {outPlan.fee.toFixed(outPlan.feeIn === "CELO" ? 4 : 2)} {outPlan.feeIn}, is taken from what stays.</div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 12 }}>
+                        <button type="button" disabled={!!busy} onClick={sendLeft} className="pill pill-accent pill-sm" style={{ opacity: busy ? 0.5 : 1 }}>{busy === "send-out" ? "Sending…" : "Yes, send it"} <Arrow size={12} /></button>
+                        <button type="button" disabled={!!busy} onClick={() => setOutPlan(null)} className="pill pill-ghost pill-sm" style={{ opacity: busy ? 0.5 : 1 }}>Cancel</button>
+                      </div>
+                    </div>
+                  )}
+                  {outDone && <div className="mono" style={{ marginTop: 14, color: "var(--accent-soft)" }}>Sent {outDone.token > 0 ? `${outDone.token.toFixed(2)} ${TOKEN.symbol}${outDone.celo > 0 ? " and " : ""}` : ""}{outDone.celo > 0 ? `${outDone.celo.toFixed(4)} CELO` : ""} to {short(outDone.to)}{outDone.hash ? <> · <a href={txUrl(outDone.hash)} target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>transaction</a></> : null}</div>}
+                </Row>
+              )}
             </div>
           )}
           {(log.length > 0 || error) && (

@@ -1,7 +1,8 @@
 "use client";
 // The traveller's side of the wallet, in their own browser. The wallet's only owner is a passkey on
 // their device. The agent's secret key is never here: a grant needs only the agent's public key.
-import { createClient, signerFromPasskey, type Client, type PasskeyCredential, type PasskeySigner, type Signer } from "@altananetwork/sdk";
+import { NATIVE_TOKEN, createClient, signerFromPasskey, type Client, type PasskeyCredential, type PasskeySigner, type Signer } from "@altananetwork/sdk";
+import { encodeFunctionData, erc20Abi } from "viem";
 import { DECIMALS, NETWORK, TAG, TOKEN } from "./chain";
 
 export type MyWallet = { address: `0x${string}`; signer: PasskeySigner };
@@ -68,6 +69,54 @@ export async function registerAgent(w: MyWallet, endpoint: string) {
   return client().registerAgentIdentity({ wallet: { address: w.address }, signer: w.signer, feeToken: TOKEN.address,
     identity: { name: "TripSplit", description: "Books a group's room by card through Agent Vault and settles each traveller's deposit in stablecoins on Celo, under a key the traveller can take back.", endpoint } });
 }
+// ---- Taking what is left out of the wallet ----
+type Out = { to: `0x${string}`; value?: bigint; data?: `0x${string}` };
+const pay = (to: `0x${string}`, amount: bigint): Out => ({ to: TOKEN.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amount] }) });
+const sameToken = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const withRoom = (fee: bigint) => fee + fee / 5n; // the relay's own maximum, plus a fifth
+export type Leftovers = { token: number; celo: number; feeIn: string; fee: number; calls: Out[]; feeToken: `0x${string}` };
+
+/**
+ * Works out what can leave the wallet once the relay's fee is set aside, without signing or sending anything.
+ * The fee is paid in the stablecoin when the wallet holds enough of it, otherwise in CELO.
+ * A wallet that has never signed anything also pays Celo's key registry for its first action; the quote includes that.
+ */
+export async function planSendOut(w: MyWallet, to: string): Promise<Leftovers> {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(to)) throw new Error("That is not a wallet address. It should start with 0x and have 40 more characters.");
+  if (to.toLowerCase() === w.address.toLowerCase()) throw new Error("That is this wallet's own address. Type the address the money should go to.");
+  const dest = to as `0x${string}`, c = client(), who = { wallet: { address: w.address }, signer: w.signer };
+  const b = await c.balances({ wallet: w.address, tokens: [TOKEN.address] });
+  const t0 = b.tokens?.[0]; const T = t0?.ok ? t0.raw : 0n, N = BigInt(b.native);
+  if (T === 0n && N === 0n) throw new Error("This wallet is empty, so there is nothing to send.");
+
+  // First choice: pay the fee in the stablecoin and send every bit of CELO not owed to the registry.
+  if (T > 0n) {
+    const probe: Out[] = [pay(dest, 1n), ...(N > 0n ? [{ to: dest, value: 1n }] : [])];
+    const q = await c.quoteExecute({ ...who, calls: probe, feeToken: TOKEN.address }).catch(() => null);
+    if (q && sameToken(q.feeToken, TOKEN.address) && T > withRoom(q.fee)) {
+      const sendT = T - withRoom(q.fee), owedN = q.nativeNeeded - (N > 0n ? 1n : 0n), sendN = N > owedN ? N - owedN : 0n;
+      if (owedN <= N) return { token: Number(sendT) / 10 ** DECIMALS, celo: Number(sendN) / 1e18, feeIn: TOKEN.symbol, fee: Number(q.fee) / 10 ** DECIMALS, feeToken: TOKEN.address, calls: [pay(dest, sendT), ...(sendN > 0n ? [{ to: dest, value: sendN }] : [])] };
+    }
+  }
+  // Otherwise: pay the fee in CELO, and send the stablecoin whole.
+  const probe: Out[] = [...(T > 0n ? [pay(dest, T)] : []), { to: dest, value: 1n }];
+  const tooSmall = (celo: number) => new Error(`What is left is smaller than the cost of sending it (about ${celo.toFixed(3)} CELO), so it cannot be sent.`);
+  const q = await c.quoteExecute({ ...who, calls: probe, feeToken: NATIVE_TOKEN }).catch((e) => { const m = /needs about ([\d.]+)/.exec(String((e as Error)?.message)); if (m) throw tooSmall(Number(m[1])); throw e; });
+  const owed = q.nativeNeeded - 1n + q.fee / 5n;
+  if (N <= owed) throw tooSmall(Number(owed) / 1e18);
+  const sendN = N - owed;
+  return { token: Number(T) / 10 ** DECIMALS, celo: Number(sendN) / 1e18, feeIn: "CELO", fee: Number(q.fee) / 1e18, feeToken: NATIVE_TOKEN, calls: [...(T > 0n ? [pay(dest, T)] : []), { to: dest, value: sendN }] };
+}
+/** Sends what `planSendOut` worked out. The device asks for the passkey; the fee comes out of the wallet. */
+export async function sendOut(w: MyWallet, to: string, onStep: (s: string) => void) {
+  onStep("Asking the relay what the fee will be");
+  const plan = await planSendOut(w, to);
+  onStep("Your device will ask you to confirm");
+  const r = await client().execute({ wallet: { address: w.address }, signer: w.signer, calls: plan.calls, feeToken: plan.feeToken, agentIdentity: false });
+  if (r.status !== "CONFIRMED") throw new Error(r.status === "PENDING" ? "The transfer was sent but has not confirmed yet. Check the wallet's address in the explorer before trying again." : "The transfer did not go through. Nothing left the wallet.");
+  return { hash: r.transactionHash ?? null, token: plan.token, celo: plan.celo, feeIn: plan.feeIn, fee: plan.fee };
+}
+
 /** Plain words for a wallet error. */
 export function explain(e: unknown) {
   const s = String((e as { shortMessage?: string })?.shortMessage || (e as Error)?.message || e);
