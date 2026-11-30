@@ -53,9 +53,17 @@ export function readTerms(s) {
 }
 
 /** Async generator: yields { step, text } progress events, then { result } or { error }. */
-export async function* findRoom(req, { maxTries = 6, requireCard = true } = {}) {
+export async function* findRoom(req, opts = {}) {
   const need = ["city", "check_in", "check_out", "travellers"].filter((k) => !req[k]);
   if (need.length) { yield { error: `Missing: ${need.join(", ")}` }; return; }
+  // Booking.com sometimes will not load a hotel page on the connection Agent Vault was given. When the very first
+  // hotel page fails, close that browser and start once more on a fresh connection instead of working down a dead list.
+  if ((yield* searchOnce(req, opts, true)) !== "retry") return;
+  yield { step: "retry", text: "Booking.com did not load the hotel page on this connection. Starting again on a fresh one" };
+  yield* searchOnce(req, opts, false);
+}
+
+async function* searchOnce(req, { maxTries = 6, requireCard = true } = {}, mayRetry = false) {
   let browser;
   try {
     yield { step: "open", text: "Opening Booking.com through Agent Vault's browser" };
@@ -82,6 +90,7 @@ export async function* findRoom(req, { maxTries = 6, requireCard = true } = {}) 
         await list.locator('a[data-testid="title-link"]').nth(i).click({ timeout: 12000 });
         page = await list.waitForPopup({ timeout: 20000 });
         yield { step: "property", text: `Opening result ${i + 1} and choosing one room` };
+        if (process.env.SEARCH_FAIL_FIRST && mayRetry && i === 0) throw Object.assign(new Error("failed on purpose (test)"), { code: "error" });
         // wait for the page itself, not a fixed time: slow connections made the first version miss the total
         await page.waitForSelector('select[name^="nr_rooms_"]', { timeout: 30000 });
         // The hotel's own address, so the booking step can return to exactly this hotel later.
@@ -116,6 +125,7 @@ export async function* findRoom(req, { maxTries = 6, requireCard = true } = {}) 
         return;
       } catch (e) {
         console.error("search: result", i + 1, "failed:", e?.code, String(e?.message).slice(0, 300)); // for the server log; the page gets the short form below
+        if (mayRetry && i === 0) { yield { step: "skip", text: `Result 1 could not be opened (${e?.code || "page error"})` }; return "retry"; }
         yield { step: "skip", text: `Result ${i + 1} could not be opened (${e?.code || "page error"}), trying the next` };
       } finally { await page?.close().catch(() => {}); }
     }
