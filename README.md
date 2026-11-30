@@ -81,7 +81,6 @@ These are screenshots, so they show what the services recorded, not something a 
 ## Not done
 
 - No independent user by the hackathon's definition yet: the builder funded the traveller's wallet.
-- The hackathon playground's own tag check does not yet recognise the two tagged transfers (see the last paragraph of the next section).
 - On the live site the booking step is a dry run; the one real booking was made from the builder's machine.
 
 ## What ran on Celo mainnet (28 November 2026)
@@ -96,7 +95,7 @@ One trip, on the live site: the organiser's wallet and one traveller's wallet, e
 | The agent buys one flight search from [buy](https://gateway.usebuy.ai) over x402 for US$0.023, from the organiser's wallet under the same key | [`0x12c9b94f…cca0`](https://celoscan.io/tx/0x12c9b94f383f9d389428fb4d7addf44d94eb0401497e400708754ddc0e7acca0) | Sent by Celo's x402 facilitator (`0x0d74…fb48`); 0.023 USD₮ from the wallet to buy. No attribution tag: facilitator settlements carry none |
 | The traveller takes the key back | [`0x3ef9619f…0dce`](https://celoscan.io/tx/0x3ef9619f6457799182aa4c42d2e9468e14cf0309cfe64e5788ec7d5eb2240dce) | The wallet no longer holds the key. Straight after it, the server had the agent try to move one cent with the old key, and the relay refused ("Key hash … is unknown"). Anyone on the trip can make it try again, so the trip page shows the time of the latest attempt, not the first |
 
-Read this with three cautions. The traveller's wallet was funded by the organiser, so it is not an independent user. The relay fees were paid by the wallets themselves in USD₮ (about half a cent a transfer). And at the time of writing, the hackathon playground's own tag check does not yet recognise transactions that Altana's relay submits, although Celo's `@celo/attribution-tags` 0.7.0 reads both transfers as tagged and sent by these wallets; this has been reported to the organisers.
+Read this with two cautions. The traveller's wallet was funded by the organiser, so it is not an independent user. And the relay fees were paid by the wallets themselves in USD₮ (about half a cent a transfer). The hackathon playground's own tag check accepts the refund transfer as a tagged transaction from the agent wallet ("Tag seen on-chain", checked 30 November 2026), and Celo's `@celo/attribution-tags` 0.7.0 reads both transfers as tagged and sent by these wallets.
 
 ## What has been tested so far
 
