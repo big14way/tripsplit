@@ -115,7 +115,7 @@ export async function* findRoom(req, { maxTries = 6, requireCard = true } = {}) 
         yield { result: room };
         return;
       } catch (e) {
-        if (process.env.SEARCH_DEBUG) console.error("attempt", i, e?.code, String(e?.message).slice(0, 400));
+        console.error("search: result", i + 1, "failed:", e?.code, String(e?.message).slice(0, 300)); // for the server log; the page gets the short form below
         yield { step: "skip", text: `Result ${i + 1} could not be opened (${e?.code || "page error"}), trying the next` };
       } finally { await page?.close().catch(() => {}); }
     }
