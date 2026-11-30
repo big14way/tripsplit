@@ -56,7 +56,7 @@ Running the whole app yourself needs your own Agent Vault key and Anthropic key;
 | Altana: agent acts from an Altana wallet on Celo mainnet | Collect and refund, each sent from a wallet under the agent's session key |
 | Altana: a session key with a spend cap, contract allowlist, or expiry | `transfer` on USD₮ only, a daily cap (2.50 on the organiser's wallet, 1.25 on the traveller's), expiry 5 December 2026 (`lib/agent.ts`, `lib/wallet-client.ts`) |
 | Altana: the demo shows a revoke transaction and the agent being stopped | [`0x3ef9619f…0dce`](https://celoscan.io/tx/0x3ef9619f6457799182aa4c42d2e9468e14cf0309cfe64e5788ec7d5eb2240dce); the agent's next attempt with that key was refused, and the trip page shows the latest refusal and can repeat it |
-| A named user and a real job done | The organiser is the builder, Godswill Idolor, booking a real stay for three in Lagos, 12 to 14 December. The second wallet was his own, on his phone, and he funded it, so it is **not** an independent user |
+| A named user and a real job done | The organiser is the builder, Godswill Idolor, booking a real stay for three in Lagos, 12 to 14 December. The second wallet is the traveller's (Sandy on the trip page). The organiser sent that wallet its CELO and USD₮, and the hackathon counts a wallet as independent only if the builder did not fund it, so it does **not** count as an independent user |
 
 ## What each sponsor's technology does here
 
@@ -79,7 +79,7 @@ These are screenshots, so they show what the services recorded, not something a 
 
 ## Not done
 
-- No independent user yet: both mainnet wallets belong to the builder.
+- No independent user by the hackathon's definition yet: the builder funded the traveller's wallet.
 - The public X post and the published demo video.
 - The hackathon playground's own tag check does not yet recognise the two tagged transfers (see the last paragraph of the next section).
 - On the live site the booking step is a dry run; the one real booking was made from the builder's machine.

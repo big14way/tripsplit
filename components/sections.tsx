@@ -253,7 +253,7 @@ export function Proof() {
         </AnimatePresence>
         <div style={{ marginTop: "auto", paddingTop: 56 }}>
           <StepLine active={active} onPick={setActive} items={proofs.map((x, i) => ({ top: `0${i + 1}`, name: x.who }))} />
-          <p style={{ fontSize: 13.5, color: "var(--muted)", marginTop: 26, maxWidth: 520 }}>Every line here links to the record or the transaction behind it. The two wallets in the mainnet run both belong to the builder, and we say so.</p>
+          <p style={{ fontSize: 13.5, color: "var(--muted)", marginTop: 26, maxWidth: 520 }}>Every line here links to the record or the transaction behind it. The builder funded both wallets in the mainnet run, and we say so.</p>
         </div>
       </div>
     </section>

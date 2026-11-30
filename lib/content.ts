@@ -42,7 +42,7 @@ export const proofs = [
   { who: "Deposits", text: "The agent collected a traveller's deposit into the organiser's wallet and later sent it back, each time under that wallet's own key, carrying our hackathon tag.", by: "Celo mainnet", detail: "The collect, on Celoscan", href: "https://celoscan.io/tx/0x0544c12d67f8389e19d3f037e858ee40d8475f5c7c298f9670a576575431f884" },
   { who: "Paying its way", text: "The agent bought a flight search from buy for 2 cents over x402, from the organiser's wallet under the same key. Celo's facilitator settled it.", by: "Celo mainnet", detail: "The x402 payment, on Celoscan", href: "https://celoscan.io/tx/0x12c9b94f383f9d389428fb4d7addf44d94eb0401497e400708754ddc0e7acca0" },
   { who: "Revoke", text: "The traveller took the key back. The agent then tried to move one cent with it and was refused.", by: "Celo mainnet", detail: "The revoke, on Celoscan", href: "https://celoscan.io/tx/0x3ef9619f6457799182aa4c42d2e9468e14cf0309cfe64e5788ec7d5eb2240dce" },
-  { who: "Still to do", text: "Not proven yet: an independent user. Both wallets in the mainnet run belong to the builder, who funded them.", by: "Honest note", detail: "See the README for what each test covers", href: `${REPO}#not-done` },
+  { who: "Still to do", text: "Not proven yet: an independent user. The builder funded the traveller's wallet in the mainnet run, so the hackathon does not count it as one.", by: "Honest note", detail: "See the README for what each test covers", href: `${REPO}#not-done` },
 ] as const;
 
 export const dryRun = { hotel: "BEN AUTO Hotel", room: "Budget Double Room", city: "Lagos", total: 14.9, cancelBy: "11 Dec", nights: 1, date: "28 Nov 2026" };
