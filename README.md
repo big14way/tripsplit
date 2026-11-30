@@ -5,7 +5,7 @@ TripSplit is an agent for whoever organises a group trip: it books the hotel on 
 - **Live site:** https://tripsplithq.vercel.app
 - **A real trip on Celo mainnet you can open:** https://tripsplithq.vercel.app/t/7F_Lk3H9 (every row links to its transaction)
 - **Strongest evidence:** on 28 November 2026 the agent made a real hotel booking through Agent Vault, was refused by Agent Vault on a second booking over the card's limit, and moved a deposit there and back on Celo mainnet with the hackathon tag. Check the chain side yourself with `npm run verify` (below).
-- **Demo video:** not published yet. It is recorded and will be linked here with the X post.
+- **Demo clip (1 min 33 s):** https://x.com/Big14teru/status/2127494233024004589. The full demo video is recorded and will be linked here when it is published.
 
 Built for the Celo "Agents Open for Business" hackathon (Agent Vault track and Altana track) by Godswill Idolor, working alone. First commit 28 November 2026; all code was written during the hackathon window, which opened on 20 November.
 
@@ -50,9 +50,9 @@ Running the whole app yourself needs your own Agent Vault key and Anthropic key;
 | Code is written during the hackathon, from 20 Nov | First commit 28 November 2026 |
 | Agent Vault: the agent checks out on at least one regular website through Agent Vault | **Booking.com**: a real booking on 28 November 2026 (`src/book.mjs`); row "A real booking from the web page" below |
 | Agent Vault: at least one x402 payment through Celo's native facilitator | [`0x12c9b94f…cca0`](https://celoscan.io/tx/0x12c9b94f383f9d389428fb4d7addf44d94eb0401497e400708754ddc0e7acca0): US$0.023 to buy for a flight search, sent by Celo's facilitator (`lib/agent.ts`, `buyFlights`) |
-| Agent Vault: a spending limit in Agent Vault, and the demo shows what happens when the agent hits it | Limit of US$75 a booking; a US$199.50 stay was refused and the card paused; row "Spending limit, for real" below. In the demo video |
-| Agent Vault: the agent never sees the card number or password | The agent fills Agent Vault tokens (`av_card_…`); Agent Vault substitutes the real values in its own browser (`src/book.mjs`). In the demo video |
-| Agent Vault: public X post with a demo clip and the repo link, tagging @selfxyz and @Celo | Not posted yet |
+| Agent Vault: a spending limit in Agent Vault, and the demo shows what happens when the agent hits it | Limit of US$75 a booking; a US$199.50 stay was refused and the card paused; row "Spending limit, for real" below. Shown in the demo clip |
+| Agent Vault: the agent never sees the card number or password | The agent fills Agent Vault tokens (`av_card_…`); Agent Vault substitutes the real values in its own browser (`src/book.mjs`). Shown in the demo clip |
+| Agent Vault: public X post with a demo clip and the repo link, tagging @selfxyz and @Celo | Posted 30 November 2026: https://x.com/Big14teru/status/2127494233024004589 |
 | Altana: agent acts from an Altana wallet on Celo mainnet | Collect and refund, each sent from a wallet under the agent's session key |
 | Altana: a session key with a spend cap, contract allowlist, or expiry | `transfer` on USD₮ only, a daily cap (2.50 on the organiser's wallet, 1.25 on the traveller's), expiry 5 December 2026 (`lib/agent.ts`, `lib/wallet-client.ts`) |
 | Altana: the demo shows a revoke transaction and the agent being stopped | [`0x3ef9619f…0dce`](https://celoscan.io/tx/0x3ef9619f6457799182aa4c42d2e9468e14cf0309cfe64e5788ec7d5eb2240dce); the agent's next attempt with that key was refused, and the trip page shows the latest refusal and can repeat it |
@@ -80,7 +80,7 @@ These are screenshots, so they show what the services recorded, not something a 
 ## Not done
 
 - No independent user by the hackathon's definition yet: the builder funded the traveller's wallet.
-- The public X post and the published demo video.
+- The full demo video is not published yet; the demo clip is in the X post.
 - The hackathon playground's own tag check does not yet recognise the two tagged transfers (see the last paragraph of the next section).
 - On the live site the booking step is a dry run; the one real booking was made from the builder's machine.
 
