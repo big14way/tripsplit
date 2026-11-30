@@ -33,5 +33,23 @@ export async function POST(request: Request) {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL) return new Response(new ReadableStream({ start(c) { c.enqueue(line({ step: "cache", text: "Found a few minutes ago; showing that result" })); c.enqueue(line({ result: hit.room })); c.close(); } }), { headers: ndjson });
   if (!vaultLock.take()) return new Response(line({ error: "The agent's browser is busy with another request. Try again in a minute." }), { status: 429, headers: ndjson });
-  return streamEvents(findRoom(req), (ev) => { if (ev?.result) cache.set(key, { at: Date.now(), room: ev.result }); });
+  return streamEvents(withinTime(findRoom(req), 270_000), (ev) => { if (ev && "result" in ev && ev.result) cache.set(key, { at: Date.now(), room: ev.result }); });
+}
+
+/** The host ends a request at 300 seconds with no message. This stops the search a little earlier and says so. */
+async function* withinTime<T>(gen: AsyncGenerator<T, void, void>, ms: number): AsyncGenerator<T | { error: string }, void, void> {
+  const end = Date.now() + ms;
+  for (;;) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((r) => { timer = setTimeout(() => r("late"), Math.max(0, end - Date.now())); });
+    const next = await Promise.race([gen.next(), late]);
+    clearTimeout(timer);
+    if (next === "late") {
+      void gen.return(undefined).catch(() => {});
+      yield { error: "The search took longer than this site allows, so the agent stopped. Nothing was booked. Try again, or try other dates." };
+      return;
+    }
+    if (next.done) return;
+    yield next.value;
+  }
 }
