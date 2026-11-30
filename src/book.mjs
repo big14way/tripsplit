@@ -21,6 +21,10 @@ const TOTAL_AT = "aside"; // the price summary column, on the details step and t
 // After a fill, Agent Vault refuses any selector that tests digits, so these markers use words only.
 const DONE = 'text=/is confirmed|confirmation number|booking confirmed/i';
 const same = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+// Everything the agent types is an Agent Vault token (av_id_… for personal details, av_card_… for the card).
+// Agent Vault's browser swaps each token for the real value inside the page; the agent's process never receives one.
+const isToken = (v) => typeof v === "string" && /^av_[a-z]+_[A-Za-z0-9_-]+$/.test(v);
+const mask = (v) => String(v).replace(/_[0-9a-f]+$/i, "_…"); // the token's name without its id, e.g. av_card_1_number_…
 
 const PLAIN = {
   destination_unauthorized: "Booking.com is not on your approved sites in Agent Vault. Add it under Destinations and try again.",
@@ -67,6 +71,9 @@ export async function* bookRoom(req, { live = false } = {}) {
     if (missing.length) { yield { error: `Your Agent Vault profile is missing: ${missing.join(", ").replace(/_/g, " ")}.` }; return; }
     const testCard = !!catalog.connection?.testCard;
     if (live && testCard) live = false; // a test-card key cannot book for real, whatever the caller asks
+    // If Agent Vault ever handed over something that is not a token, the agent would be holding a real value. Stop.
+    const held = [me.tokens.first_name, me.tokens.last_name, me.tokens.email, me.tokens.phone_national, me.tokens.full_name, card?.number, card?.cvv].filter((v) => v != null);
+    if (!held.every(isToken)) { yield { error: "Agent Vault returned a value that is not a token. The agent stopped before opening the hotel's site, because it must never hold a real detail or card number." }; return; }
     const fillCard = testCard || live;
 
     yield { step: "open", text: `Going back to ${hotel} through Agent Vault's browser` };
@@ -105,7 +112,7 @@ export async function* bookRoom(req, { live = false } = {}) {
     await page.locator('input[name="lastname"] >> visible=true').fill(me.tokens.last_name);
     await page.locator('input[name="email"] >> visible=true').fill(me.tokens.email);
     await page.locator('input[name="phoneNumber"]').fill(me.tokens.phone_national);
-    yield { step: "details", text: "Filled your name, email and phone from Agent Vault tokens. The agent never held the real values." };
+    yield { step: "details", text: `Filled your name, email and phone from Agent Vault tokens (${mask(me.tokens.first_name)}, ${mask(me.tokens.email)}, ${mask(me.tokens.phone_national)}). The agent never held the real values.` };
 
     await page.click('button[name="book"] >> visible=true');
     await sleep(9000);
@@ -140,7 +147,7 @@ export async function* bookRoom(req, { live = false } = {}) {
       // Number, then security code, with nothing in between.
       const filled = await f.locator('input[autocomplete="cc-number"]').fill(card.number, { amount: terms.total, currency: "USD" });
       if (csc.visible) await f.locator('input[autocomplete="cc-csc"]').fill(card.cvv);
-      yield { step: "card", text: filled?.verification ? "Agent Vault typed its test card into the form. Your real card was not used." : `Agent Vault typed your ${card.brand} ending ${card.last4}. The agent held only a token and never saw the number${csc.visible ? " or the security code" : ""}.` };
+      yield { step: "card", token: mask(card.number), text: filled?.verification ? `Agent Vault typed its test card into the form. The agent passed only the token ${mask(card.number)}. Your real card was not used.` : `Agent Vault typed your ${card.brand} ending ${card.last4}. The agent passed only the token ${mask(card.number)} and never saw the number${csc.visible ? " or the security code" : ""}.` };
     } else if (frames.count) {
       yield { step: "card", text: "Left the card form empty: this is a dry run, and this key can use your real card." };
     }

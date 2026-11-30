@@ -14,11 +14,22 @@ Built for the Celo "Agents Open for Business" hackathon (Agent Vault track and A
 
 When friends travel together, one person books the hotel on their own card and then chases everyone else for their share. Handing that job to an agent today means giving it the card number and letting it hold the group's money.
 
+## What the organiser saves
+
+Without TripSplit the organiser puts the whole stay on their card, messages each person for a bank transfer, and waits. With it, measured on the runs recorded below:
+
+- **Booking:** after one approval from the organiser, the agent's session ran from start to "Checkout confirmed" in about a minute and a half (03:44:53 to 03:46:29 in Agent Vault's own record).
+- **Collecting a share:** one transfer on Celo from the traveller's own wallet, settled in seconds, for a relay fee of about half a cent. No bank details are exchanged and nobody holds the money in between.
+- **Exposure:** the room is paid at the hotel, so each traveller puts down a small refundable deposit (US$0.50 in the recorded run) instead of sending their whole share up front.
+
+These are figures from one trip, not an average.
+
 ## What is different
 
 A travel agent that books for you normally holds your card number, and one that settles a group normally holds the group's money. TripSplit holds neither.
 
-- The card is typed into the hotel's form by Agent Vault. The agent holds a token, and Agent Vault's spending limit can refuse it: a week-long stay over the US$75 limit was refused for real and the card was paused.
+- The card is typed into the hotel's form by Agent Vault. The agent holds a token (`av_card_1_number_…`) and stops if it is ever handed anything else. Agent Vault's spending limit can refuse it: a week-long stay over the US$75 limit was refused for real and the card was paused.
+- What gets booked is what the agent found. The server signs the room and total at the end of a search, and the booking step accepts only that signed record, with the organiser's code (`lib/offer.ts`, `app/api/book/route.ts`).
 - The money stays in each traveller's own wallet until it moves. The agent's key on a wallet can only call `transfer` on one stablecoin, up to a daily cap, until it expires. When a traveller takes the key back, the agent tries it once more and the refusal is shown on the page.
 - The room is paid at the hotel, so the agent collects a small deposit and not the whole share, and sends it back if the booking is cancelled.
 
@@ -38,6 +49,8 @@ No keys, wallet or account are needed for any of these.
    **You should see** 14 lines starting `PASS`, one `INFO` line, and then `Every check passed.` The script reads public Celo nodes, trying several in turn because some no longer return receipts for older blocks (`CELO_RPC=<url> npm run verify` puts a node of your choice first). It checks that the five transactions succeeded, the ERC-8004 registry minted agent #10172 to the organiser's wallet, Celo's `@celo/attribution-tags` reads the tag `celo_4547734d6ff4` on both transfers and credits the paying wallet, the x402 payment was sent by Celo's facilitator to buy, and the traveller's wallet no longer holds the agent's key.
 3. Open https://tripsplithq.vercel.app/trip. **You should see** the agent read the request, then search Booking.com live through Agent Vault's browser (one to four minutes) and show a room with free cancellation and nothing to pay today. The search only reads. Booking from the live site is a dry run and asks for the organiser's code, so a visitor cannot use the organiser's card.
 
+4. Optional, with your own Agent Vault key (the free plan is enough): copy `.env.example` to `.env`, set the `SELF_AGENT_PAY_*` values, mark the key "Fill a test card instead of my card" in Agent Vault, and run `npm run demo:dry`. **You should see** the search steps, then the booking steps up to the card form, each fill naming the token the agent passed, and a final line with `"status":"dry-run"`. Nothing is booked. A recorded run, and Agent Vault's own records of the real booking and of the refusal, are typed out in [`docs/proof/README.md`](docs/proof/README.md).
+
 Running the whole app yourself needs your own Agent Vault key and Anthropic key; see "The web page" and "Run the tests yourself".
 
 ## How this meets the brief
@@ -50,7 +63,7 @@ Running the whole app yourself needs your own Agent Vault key and Anthropic key;
 | An attribution tag in every transaction you want counted | `celo_4547734d6ff4` on the collect and the refund, read back with Celo's library (`lib/agent.ts`, `scripts/verify-mainnet.mjs`). The x402 settlement and the key grants carry no tag; see "Honest notes" |
 | Code is written during the hackathon, from 20 Nov | First commit 28 November 2026 |
 | Agent Vault: the agent checks out on at least one regular website through Agent Vault | **Booking.com**: a real booking on 28 November 2026 (`src/book.mjs`); row "A real booking from the web page" below |
-| Agent Vault: at least one x402 payment through Celo's native facilitator | [`0x12c9b94f…cca0`](https://celoscan.io/tx/0x12c9b94f383f9d389428fb4d7addf44d94eb0401497e400708754ddc0e7acca0): US$0.023 to buy for a flight search, sent by Celo's facilitator (`lib/agent.ts`, `buyFlights`) |
+| Agent Vault: at least one x402 payment through Celo's native facilitator | [`0x12c9b94f…cca0`](https://celoscan.io/tx/0x12c9b94f383f9d389428fb4d7addf44d94eb0401497e400708754ddc0e7acca0): US$0.023 to buy for a flight search, sent by Celo's facilitator (`lib/agent.ts`, `buyFlights`). The payment has its own rules: the organiser sees the seller's price and agrees to it first, the wallet must have allowed this key to pay for data, and the amount is checked against the key's daily cap (2.50 USD₮) before the agent signs |
 | Agent Vault: a spending limit in Agent Vault, and the demo shows what happens when the agent hits it | Limit of US$75 a booking; a US$199.50 stay was refused and the card paused; row "Spending limit, for real" below. Shown in the [demo video](https://youtu.be/KjGrwBpUXDM) from 0:43 |
 | Agent Vault: the agent never sees the card number or password | The agent fills Agent Vault tokens (`av_card_…`); Agent Vault substitutes the real values in its own browser (`src/book.mjs`). Shown in the [demo video](https://youtu.be/KjGrwBpUXDM) |
 | Agent Vault: public X post with a demo clip and the repo link, tagging @selfxyz and @Celo | Posted 30 November 2026: https://x.com/Big14teru/status/2127494233024004589. It carries the 1 min 33 s clip and ends with "Try it: https://tripsplithq.vercel.app", "Code: https://github.com/big14way/tripsplit" and "@selfxyz @Celo" (open "Show more") |
@@ -74,6 +87,7 @@ The chain cannot show a hotel booking, so these are the records from the two ser
 | Booking.com's confirmation email for the real booking | [`docs/proof/booking-email-redacted.jpg`](docs/proof/booking-email-redacted.jpg) |
 | Agent Vault's record of that session: details filled, card number filled, checkout confirmed | [`docs/proof/agent-vault-booking-session.jpg`](docs/proof/agent-vault-booking-session.jpg) |
 | Agent Vault's record of the week-long attempt, ending "Denied: Spending limit reached" | [`docs/proof/agent-vault-limit-session.jpg`](docs/proof/agent-vault-limit-session.jpg) |
+| Both session records typed out line by line, with a dry run anyone can repeat | [`docs/proof/README.md`](docs/proof/README.md) |
 | Agent Vault's activity: declined, "over per-transaction limit ($75.00)", card auto-paused | [`docs/proof/agent-vault-limit-events.jpg`](docs/proof/agent-vault-limit-events.jpg) |
 
 These are screenshots, so they show what the services recorded, not something a reader can re-run.

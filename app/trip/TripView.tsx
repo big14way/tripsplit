@@ -10,7 +10,7 @@ type Trip = { city: string | null; country: string | null; check_in: string | nu
 const fmt = (d: string | null) => (d ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(d + "T00:00:00Z")) : null);
 const nightsBetween = (a: string | null, b: string | null) => (a && b ? Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 86400000)) : null);
 const money = (n: number) => `$${n.toFixed(2)}`;
-type Room = { url: string | null; hotel: string; room: string | null; address: string | null; total: number; totalText: string; schedule: string | null; cancellation: string | null; each: number; travellers: number; foundAt: string; matched: number | null; rank: number; overBudget?: boolean };
+type Room = { url: string | null; hotel: string; room: string | null; address: string | null; total: number; totalText: string; schedule: string | null; cancellation: string | null; each: number; travellers: number; foundAt: string; matched: number | null; rank: number; overBudget?: boolean; offer?: string | null };
 type Booking = { status: "idle" | "running" | "done" | "error"; log: string[]; error?: string; code?: string | null; result?: { status: string; note?: string | null; testCard: boolean; cardAsked: boolean; totalText: string; hotel: string } };
 type Vault = { mode: "dry-run" | "live" | "dry-run-no-card" | "unavailable"; card: { brand: string; last4: string } | null; cardSaved?: boolean; missingDetails: string[]; needsCode: boolean };
 type Search = { status: "idle" | "running" | "done" | "error"; log: string[]; room?: Room; error?: string };
@@ -77,7 +77,7 @@ export default function TripView() {
     const r = search.room; if (!r?.url || !trip) return;
     setBooking({ status: "running", log: [] }); setStep(3);
     try {
-      const res = await fetch("/api/book", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: r.url, hotel: r.hotel, room: r.room, approvedTotal: r.total, check_in: trip.check_in, check_out: trip.check_out, travellers: trip.travellers, code }) });
+      const res = await fetch("/api/book", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ offer: r.offer, code }) });
       const reader = res.body!.getReader(); const dec = new TextDecoder(); let buf = "";
       for (;;) {
         const { value, done } = await reader.read(); if (done) break;

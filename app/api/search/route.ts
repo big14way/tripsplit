@@ -1,5 +1,6 @@
 import { findRoom } from "@/src/search.mjs";
 import { line, ndjson, streamEvents, vaultLock } from "@/lib/vault-lock";
+import { signOffer } from "@/lib/offer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,9 +32,19 @@ export async function POST(request: Request) {
 
   const key = JSON.stringify(req);
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL) return new Response(new ReadableStream({ start(c) { c.enqueue(line({ step: "cache", text: "Found a few minutes ago; showing that result" })); c.enqueue(line({ result: hit.room })); c.close(); } }), { headers: ndjson });
+  if (hit && Date.now() - hit.at < TTL) return new Response(new ReadableStream({ start(c) { c.enqueue(line({ step: "cache", text: "Found a few minutes ago; showing that result" })); c.enqueue(line({ result: withOffer(hit.room as Found) })); c.close(); } }), { headers: ndjson });
   if (!vaultLock.take()) return new Response(line({ error: "The agent's browser is busy with another request. Try again in a minute." }), { status: 429, headers: ndjson });
-  return streamEvents(withinTime(findRoom(req), 270_000), (ev) => { if (ev && "result" in ev && ev.result) cache.set(key, { at: Date.now(), room: ev.result }); });
+  return streamEvents(signed(withinTime(findRoom(req), 270_000)), (ev) => { if (ev && "result" in ev && ev.result) cache.set(key, { at: Date.now(), room: ev.result }); });
+}
+
+type Found = Parameters<typeof signOffer>[0];
+/** The room the agent found, with the server's signature over it. The booking step accepts nothing else. */
+const withOffer = (room: Found) => ({ ...room, offer: signOffer(room) });
+async function* signed<T>(gen: AsyncGenerator<T, void, void>): AsyncGenerator<T, void, void> {
+  for await (const ev of gen) {
+    const r = (ev as { result?: Found } | null)?.result;
+    yield r ? ({ ...ev, result: withOffer(r) } as T) : ev;
+  }
 }
 
 /** The host ends a request at 300 seconds with no message. This stops the search a little earlier and says so. */
