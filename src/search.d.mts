@@ -7,3 +7,4 @@ export function sleep(ms: number): Promise<void>;
 export function snapshotAll(page: unknown, maxPages?: number): Promise<string>;
 export const RATE_SELECT: string;
 export function launchOptions(extra?: Record<string, unknown>): Record<string, unknown>;
+export function reserveRoom(page: unknown): Promise<void>;

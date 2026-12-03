@@ -13,7 +13,7 @@
 // spending limit at the moment the number is typed, can ask the organiser to approve, asks the
 // organiser for the security code (it is never stored), and hands a bank check to the organiser.
 import { chromium, defaultIdentity, listTokens } from "@agentvault/playwright";
-import { RATE_SELECT, launchOptions, readTerms, sleep, snapshotAll } from "./search.mjs";
+import { RATE_SELECT, launchOptions, readTerms, reserveRoom, sleep, snapshotAll } from "./search.mjs";
 
 const HOTEL_URL = /^https:\/\/www\.booking\.com\/hotel\/[a-z]{2}\/[a-z0-9-]+(\.[a-z-]+)?\.html$/;
 const FRAME = 'iframe[src*="paymentcomponent.booking.com"]';
@@ -85,10 +85,7 @@ export async function* bookRoom(req, { live = false } = {}) {
     await page.waitForSelector('select[name^="nr_rooms_"]', { timeout: 30000 });
     await sleep(1500);
     if (!(await page.locator(RATE_SELECT).counts()).count) { yield { error: "The hotel no longer lists a rate with free cancellation and no prepayment for these dates. Stopped." }; return; }
-    await page.selectOption(RATE_SELECT, "1");
-    await sleep(1200);
-    await page.click('.hprt-reservation-cta button[type="submit"] >> visible=true');
-    await page.waitForSelector('button[name="book"]', { timeout: 30000 });
+    await reserveRoom(page);
     await page.waitForSelector('h2:has-text("Your price summary")', { timeout: 8000 }).catch(() => {});
     await sleep(1500);
 

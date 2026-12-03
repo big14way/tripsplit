@@ -52,6 +52,25 @@ export function readTerms(s) {
   return { hotel, room, address, total, totalText, schedule, cancellation, noPaymentToday, freeCancellation, cardNeeded };
 }
 
+/**
+ * On a hotel page: picks one room and goes on to the details step.
+ * On a slow connection the page can ignore the first press of the reserve button (its scripts are not ready yet),
+ * and the agent would wait on a page that never changes. So it looks again, and presses again, up to three times.
+ */
+export async function reserveRoom(page) {
+  for (let k = 0; ; k++) {
+    await page.selectOption(RATE_SELECT, "1");
+    await sleep(1200 + k * 1500);
+    await page.click('.hprt-reservation-cta button[type="submit"] >> visible=true');
+    try { await page.waitForSelector('button[name="book"]', { timeout: k < 2 ? 12000 : 15000 }); return; }
+    catch (e) {
+      const stillOnHotelPage = (await page.locator(RATE_SELECT).counts().catch(() => ({ count: 0 }))).count > 0;
+      if (!stillOnHotelPage) { await page.waitForSelector('button[name="book"]', { timeout: 30000 }); return; } // it did move on; it is only slow
+      if (k >= 2) throw e;
+    }
+  }
+}
+
 /** Async generator: yields { step, text } progress events, then { result } or { error }. */
 export async function* findRoom(req, opts = {}) {
   const need = ["city", "check_in", "check_out", "travellers"].filter((k) => !req[k]);
@@ -97,10 +116,7 @@ async function* searchOnce(req, { maxTries = 6, requireCard = true } = {}, mayRe
         const url = (await page.listFrames().catch(() => []))[0]?.url ?? null;
         await sleep(1500);
         if (!(await page.locator(RATE_SELECT).counts()).count) { yield { step: "skip", text: `Result ${i + 1}: no rate with both free cancellation and no prepayment, so it was skipped` }; continue; }
-        await page.selectOption(RATE_SELECT, "1");
-        await sleep(1200);
-        await page.click('.hprt-reservation-cta button[type="submit"] >> visible=true');
-        await page.waitForSelector('button[name="book"]', { timeout: 30000 });
+        await reserveRoom(page);
         // the price summary sometimes arrives after the form; give it a moment before reading
         await page.waitForSelector('h2:has-text("Your price summary")', { timeout: 8000 }).catch(() => {});
         await sleep(1500);
