@@ -54,19 +54,23 @@ export function readTerms(s) {
 
 /**
  * On a hotel page: picks one room and goes on to the details step.
- * On a slow connection the page can ignore the first press of the reserve button (its scripts are not ready yet),
- * and the agent would wait on a page that never changes. So it looks again, and presses again, up to three times.
+ * Two things go wrong on a hosted connection. The page can ignore the first press of the reserve button, so the
+ * agent looks again and presses once more. Or the connection cannot reach Booking.com's reservation page at all
+ * (the browser shows "This site can't be reached"): that is reported as code "connection", so the caller can start
+ * again on a fresh connection instead of waiting on a dead one.
  */
 export async function reserveRoom(page) {
   for (let k = 0; ; k++) {
     await page.selectOption(RATE_SELECT, "1");
     await sleep(1200 + k * 1500);
     await page.click('.hprt-reservation-cta button[type="submit"] >> visible=true');
-    try { await page.waitForSelector('button[name="book"]', { timeout: k < 2 ? 12000 : 15000 }); return; }
+    try { await page.waitForSelector('button[name="book"]', { timeout: 12000 }); return; }
     catch (e) {
+      const shown = await snapshotAll(page, 1).catch(() => "");
+      if (/site can.t be reached|took too long to respond|ERR_[A-Z_]{4,}/i.test(shown)) throw Object.assign(new Error("the connection could not reach Booking.com's reservation page"), { code: "connection" });
       const stillOnHotelPage = (await page.locator(RATE_SELECT).counts().catch(() => ({ count: 0 }))).count > 0;
-      if (!stillOnHotelPage) { await page.waitForSelector('button[name="book"]', { timeout: 30000 }); return; } // it did move on; it is only slow
-      if (k >= 2) throw e;
+      if (!stillOnHotelPage) { await page.waitForSelector('button[name="book"]', { timeout: 20000 }); return; } // it did move on; it is only slow
+      if (k >= 1) throw e;
     }
   }
 }
@@ -75,11 +79,13 @@ export async function reserveRoom(page) {
 export async function* findRoom(req, opts = {}) {
   const need = ["city", "check_in", "check_out", "travellers"].filter((k) => !req[k]);
   if (need.length) { yield { error: `Missing: ${need.join(", ")}` }; return; }
-  // Booking.com sometimes will not load a hotel page on the connection Agent Vault was given. When the very first
-  // hotel page fails, close that browser and start once more on a fresh connection instead of working down a dead list.
-  if ((yield* searchOnce(req, opts, true)) !== "retry") return;
-  yield { step: "retry", text: "Booking.com did not load the hotel page on this connection. Starting again on a fresh one" };
-  yield* searchOnce(req, opts, false);
+  // Some connections Agent Vault hands out cannot reach Booking.com's reservation page. When the very first hotel
+  // fails, or any hotel fails for that reason, close that browser and start again on a fresh connection (twice at most)
+  // instead of working down a dead list.
+  for (let fresh = 0; fresh < 3; fresh++) {
+    if ((yield* searchOnce(req, opts, fresh < 2)) !== "retry") return;
+    yield { step: "retry", text: "That connection could not reach Booking.com's reservation page. Starting again on a fresh one" };
+  }
 }
 
 async function* searchOnce(req, { maxTries = 6, requireCard = true } = {}, mayRetry = false) {
@@ -144,7 +150,7 @@ async function* searchOnce(req, { maxTries = 6, requireCard = true } = {}, mayRe
         // What the hotel page was showing when it failed (headings, buttons and alerts only), also for the server log.
         const seen = page ? await snapshotAll(page, 1).catch(() => "") : "";
         if (seen) console.error("search: page then showed:", seen.split("\n").filter((l) => /heading|button|alert|dialog|link "Sign|captcha|verify|robot|unusual/i.test(l)).slice(0, 28).map((l) => l.trim().slice(0, 90)).join(" | "));
-        if (mayRetry && i === 0) { yield { step: "skip", text: `Result 1 could not be opened (${e?.code || "page error"})` }; return "retry"; }
+        if (mayRetry && (i === 0 || e?.code === "connection")) { yield { step: "skip", text: `Result ${i + 1} could not be opened (${e?.code || "page error"})` }; return "retry"; }
         yield { step: "skip", text: `Result ${i + 1} could not be opened (${e?.code || "page error"}), trying the next` };
       } finally { await page?.close().catch(() => {}); }
     }

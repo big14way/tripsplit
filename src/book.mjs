@@ -41,6 +41,7 @@ const PLAIN = {
   cvv_entry_required: "The hotel's form wants the card's security code, which only you can enter in Agent Vault.",
   token_not_found: "A detail the form needs is missing from your Agent Vault profile.",
   connection_closed: "The connection to Agent Vault's browser dropped. Nothing was booked.",
+  connection: "The agent's connection could not reach Booking.com's reservation page, so it stopped before filling anything. Nothing was booked. Try again.",
   session_limit: "The agent's browser is busy. Try again in a minute.",
   egress_unavailable: "Agent Vault has no residential route free right now, so the agent did not open the hotel's site. Try again in a few minutes.",
   rate_limited: "Agent Vault is rate limiting the agent. Try again in a minute.",
