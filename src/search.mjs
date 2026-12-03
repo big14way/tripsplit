@@ -125,6 +125,9 @@ async function* searchOnce(req, { maxTries = 6, requireCard = true } = {}, mayRe
         return;
       } catch (e) {
         console.error("search: result", i + 1, "failed:", e?.code, String(e?.message).slice(0, 300)); // for the server log; the page gets the short form below
+        // What the hotel page was showing when it failed (headings, buttons and alerts only), also for the server log.
+        const seen = page ? await snapshotAll(page, 1).catch(() => "") : "";
+        if (seen) console.error("search: page then showed:", seen.split("\n").filter((l) => /heading|button|alert|dialog|link "Sign|captcha|verify|robot|unusual/i.test(l)).slice(0, 28).map((l) => l.trim().slice(0, 90)).join(" | "));
         if (mayRetry && i === 0) { yield { step: "skip", text: `Result 1 could not be opened (${e?.code || "page error"})` }; return "retry"; }
         yield { step: "skip", text: `Result ${i + 1} could not be opened (${e?.code || "page error"}), trying the next` };
       } finally { await page?.close().catch(() => {}); }
