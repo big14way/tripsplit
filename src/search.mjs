@@ -84,7 +84,7 @@ export async function* findRoom(req, opts = {}) {
   // instead of working down a dead list.
   for (let fresh = 0; fresh < 3; fresh++) {
     if ((yield* searchOnce(req, opts, fresh < 2)) !== "retry") return;
-    yield { step: "retry", text: "That connection could not reach Booking.com's reservation page. Starting again on a fresh one" };
+    yield { step: "retry", text: "That connection to Booking.com failed. Starting again on a fresh one" };
   }
 }
 
@@ -157,6 +157,8 @@ async function* searchOnce(req, { maxTries = 6, requireCard = true } = {}, mayRe
     if (cheapestOverBudget) yield { result: { ...cheapestOverBudget, overBudget: true } };
     else yield { error: "None of the cheapest rooms passed the rules. Try other dates." };
   } catch (e) {
+    // Agent Vault sometimes drops the connection as the browser opens, or the last session is still closing. Wait and start again.
+    if (mayRetry && (e?.code === "connection_closed" || e?.code === "session_limit")) { await sleep(6000); return "retry"; }
     yield { error: e?.code === "session_limit" || e?.code === "rate_limited" ? "The agent's browser is busy. Try again in a minute." : e?.code === "egress_unavailable" ? "Agent Vault has no residential route free right now, so the agent could not open Booking.com. Try again in a few minutes." : `The search could not finish (${e?.code || e?.message || "unknown error"}).` };
   } finally { await browser?.close().catch(() => {}); }
 }
