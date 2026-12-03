@@ -38,6 +38,32 @@ export function searchUrl({ city, country, check_in, check_out, travellers }) {
   return `https://www.booking.com/searchresults.html?${q}`;
 }
 
+/**
+ * The same terms, read from the hotel's own page after one room has been selected: the price on the reserve button,
+ * and the cancellation and prepayment lines of the selected rate. Used only when the reservation page will not load.
+ */
+export function hotelPageTerms(s) {
+  const lines = String(s).split("\n");
+  const hotel = (s.match(/heading "([^"]+)" \[level=1\]/) || [])[1] ?? null;
+  const totalText = (s.match(/button "Reserve \d+ rooms? for (US\$[\d.,]+)"/) || s.match(/: \d+ rooms? for (US\$[\d.,]+)/) || [])[1] ?? null;
+  const total = totalText ? Number(totalText.replace(/[^\d.]/g, "")) : null;
+  const i = lines.findIndex((l) => /row "/.test(l) && /Free cancellation/.test(l) && /No prepayment needed/.test(l));
+  const row = i >= 0 ? lines[i] : "";
+  let room = null;
+  for (let k = i; k >= 0 && i >= 0; k--) {
+    if (/row "Room type/.test(lines[k])) break;
+    const m = lines[k].match(/row "(?!Price )(.+?) (?:Recommended for|We have|Only \d|\d+ m²|\d+ (?:queen|king|single|double|twin|large|extra-large|full|bunk|sofa)|Price US)/);
+    if (m) { room = m[1]; break; }
+  }
+  const address = (s.match(/heading "[^"]+" \[level=1\][^\n]*\n(?:[^\n]*\n){0,6}?[^\n]*button "([^"]{8,140})" \[ref/) || [])[1] ?? null;
+  const freeCancellation = /Free cancellation/.test(row);
+  const noPaymentToday = /No prepayment needed/.test(row);
+  const cancellation = (row.match(/(Free cancellation before [A-Z][a-z]+ \d{1,2}(?:, \d{4})?)/) || [])[1] ?? (freeCancellation ? "Free cancellation" : null);
+  const schedule = noPaymentToday ? "No prepayment needed. You pay at the property." : null;
+  const cardNeeded = !/No credit card needed/i.test(row);
+  return { hotel, room, address, total, totalText, schedule, cancellation, noPaymentToday, freeCancellation, cardNeeded };
+}
+
 export function readTerms(s) {
   const hotel = (s.match(/heading "([^"]+)" \[level=1\]/) || [])[1] ?? null;
   const totalText = (s.match(/: Total\n[^\n]*?: (US\$[\d.,]+)/) || [])[1] ?? null;
@@ -122,21 +148,33 @@ async function* searchOnce(req, { maxTries = 6, requireCard = true } = {}, mayRe
         const url = (await page.listFrames().catch(() => []))[0]?.url ?? null;
         await sleep(1500);
         if (!(await page.locator(RATE_SELECT).counts()).count) { yield { step: "skip", text: `Result ${i + 1}: no rate with both free cancellation and no prepayment, so it was skipped` }; continue; }
-        await reserveRoom(page);
-        // the price summary sometimes arrives after the form; give it a moment before reading
-        await page.waitForSelector('h2:has-text("Your price summary")', { timeout: 8000 }).catch(() => {});
+        // Select the room and read the hotel's own page first: if the reservation page will not load on this
+        // connection, these terms are what the search reports (the booking step reads the reservation page itself).
+        await page.selectOption(RATE_SELECT, "1");
         await sleep(1500);
-        let snap = await snapshotAll(page);
-        for (let w = 0; w < 6 && readTerms(snap).total === null; w++) { await sleep(3000); snap = await snapshotAll(page); } // the price can arrive well after the page
+        const onHotelPage = hotelPageTerms(await snapshotAll(page).catch(() => ""));
+        let snap = null;
+        try {
+          if (process.env.SEARCH_FAIL_RESERVE) throw Object.assign(new Error("failed on purpose (test)"), { code: "connection" });
+          await reserveRoom(page);
+          // the price summary sometimes arrives after the form; give it a moment before reading
+          await page.waitForSelector('h2:has-text("Your price summary")', { timeout: 8000 }).catch(() => {});
+          await sleep(1500);
+          snap = await snapshotAll(page);
+          for (let w = 0; w < 6 && readTerms(snap).total === null; w++) { await sleep(3000); snap = await snapshotAll(page); } // the price can arrive well after the page
+        } catch (e) {
+          if (e?.code !== "connection" || !onHotelPage.hotel || onHotelPage.total === null) throw e;
+          console.error("search: reservation page unreachable; using the hotel page's terms for", onHotelPage.hotel);
+        }
         if (process.env.SEARCH_FORCE_SKIP && i < Number(process.env.SEARCH_FORCE_SKIP)) { yield { step: "skip", text: `Result ${i + 1}: skipped on purpose (test)` }; continue; }
-        if (process.env.SEARCH_DEBUG) (await import("node:fs")).writeFileSync(`${process.env.SEARCH_DEBUG}/details-${i}.txt`, snap);
-        const terms = readTerms(snap);
+        if (process.env.SEARCH_DEBUG && snap) (await import("node:fs")).writeFileSync(`${process.env.SEARCH_DEBUG}/details-${i}.txt`, snap);
+        const terms = snap ? readTerms(snap) : { ...onHotelPage, readFrom: "hotel page" };
         if (!terms.hotel || terms.total === null) { yield { step: "skip", text: `Result ${i + 1}: the total could not be read, so it was skipped` }; continue; }
         if (!terms.freeCancellation || !terms.noPaymentToday) { yield { step: "skip", text: `${terms.hotel}: the page did not confirm free cancellation and no payment today, so it was skipped` }; continue; }
         // This build exists to show a card checkout through Agent Vault, so it passes over rooms that take no card.
         if (requireCard && !terms.cardNeeded) { yield { step: "skip", text: `${terms.hotel}: this room takes no card, so there is nothing for Agent Vault to do. Passed over.` }; continue; }
         const each = terms.total / req.travellers;
-        yield { step: "terms", text: `${terms.hotel}: ${terms.totalText} in total, ${terms.schedule ?? "no payment today"}, ${terms.cancellation ?? "free cancellation"}` };
+        yield { step: "terms", text: `${terms.hotel}: ${terms.totalText} in total, ${terms.schedule ?? "no payment today"}, ${terms.cancellation ?? "free cancellation"}${terms.readFrom ? ". Read from the hotel's page, because its reservation page did not load on this connection" : ""}` };
         const room = { ...terms, url, each, travellers: req.travellers, check_in: req.check_in, check_out: req.check_out, city: req.city, foundAt: new Date().toISOString(), matched: Number.isFinite(matched) ? matched : null, rank: i + 1 };
         if (req.budget_per_person_usd && each > req.budget_per_person_usd) {
           // Results are sorted cheapest first, so later ones will not fit the budget either.
