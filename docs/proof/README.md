@@ -26,6 +26,8 @@ Agent Vault session on `www.booking.com`, key `tripsplit-live`, status **Confirm
 
 From "Session started" to "Checkout confirmed": 1 minute 36 seconds. "order.total hint declared" is the agent pointing Agent Vault at the price summary (`page.hint` in `src/book.mjs`), so the spending limit is checked against the total on the page. Each "Filled" line is Agent Vault typing a real value where the agent supplied a token.
 
+The booking was cancelled on 4 December, inside the free window. Booking.com's email: "Your booking has been canceled free of charge", cancellation fee US$0. Nothing was paid, because the room was to be paid at the hotel.
+
 ## 2. The stay over the limit, 28 November 2026
 
 The agent card's limit was US$75 a booking. The agent was sent after a week at the same hotel, US$199.50. Agent Vault session on `www.booking.com`, key `tripsplit-live`, status **Denied** ([screenshot](agent-vault-limit-session.jpg)).
